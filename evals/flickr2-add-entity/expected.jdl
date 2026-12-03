@@ -1,0 +1,49 @@
+// flickr2 (the seed, from evals/flickr2-react/expected.jdl) plus a Comment entity that belongs to a Photo and a User,
+// with pagination. Comments aren't in the tutorials; they're the follow-up change this eval asks for.
+application {
+  config {
+    applicationType monolith
+    baseName flickr2
+    packageName com.auth0.flickr2
+    authenticationType oauth2
+    prodDatabaseType postgresql
+
+    clientFramework react
+    enableTranslation true
+    nativeLanguage en
+    languages [en, es]
+  }
+  entities *
+}
+entity Album {
+  title String required
+  description TextBlob
+  created Instant
+}
+entity Photo {
+  title String required
+  description TextBlob
+  image ImageBlob required
+  height Integer
+  width Integer
+  taken Instant
+  uploaded Instant
+}
+entity Tag {
+  name String required minlength(2)
+}
+entity Comment {
+  text TextBlob required
+  created Instant
+}
+relationship ManyToOne {
+  Album{user(login)} to User with builtInEntity
+  Photo{album(title)} to Album
+  Comment{photo(title)} to Photo
+  Comment{user(login)} to User with builtInEntity
+}
+relationship ManyToMany {
+  Photo{tag(name)} to Tag{photo}
+}
+paginate Album, Comment with pagination
+paginate Photo, Tag with infinite-scroll

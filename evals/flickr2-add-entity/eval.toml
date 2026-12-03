@@ -1,0 +1,27 @@
+use_case = "Add an entity to an existing app: comments on flickr2's photos, related to an existing entity (Photo) and to the built-in User."
+source = "https://github.com/oktadev/auth0-react-native-jhipster-example/blob/main/app.jdl"
+setup = [
+  "mkdir flickr2 && cd flickr2 && cp {eval}/seed.jdl . && jhipster jdl seed.jdl --skip-install --skip-git --force --no-insight",
+]
+request = """
+I have a JHipster app named flickr2 in `{workspace}/flickr2`. It's a photo gallery with Album, Photo, and Tag entities. Use JHipster to add comments to it:
+
+- Comment: text (TextBlob, required), created (Instant).
+- Each comment belongs to a photo, through a `photo` relationship that displays the photo's title.
+- Each comment belongs to a user, through a `user` relationship that displays the user's login.
+
+Comments use pagination. Leave Album, Photo, and Tag as they are.
+"""
+
+[[process]]
+name = "changed the app with import_jdl, add_entity, or add_relationship"
+tool = ["import_jdl", "add_entity", "add_relationship"]
+
+[[checks]]
+name = "config and entities match flickr2 plus Comment"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "./mvnw verify passes (backend and frontend tests)"
+run = "cd flickr2 && ./mvnw -ntp -B verify"
+timeout_minutes = 45

@@ -1,0 +1,22 @@
+use_case = "Add GitHub Actions CI to flickr2 with generate_ci_cd, without changing the rest of the project."
+source = "https://github.com/oktadev/auth0-react-native-jhipster-example/blob/main/app.jdl"
+setup = [
+  "mkdir flickr2 && cd flickr2 && cp {eval}/seed.jdl . && jhipster jdl seed.jdl --skip-install --skip-git --force --no-insight",
+]
+request = """
+I have a JHipster app named flickr2 in `{workspace}/flickr2`. Use JHipster to add GitHub Actions CI to it, so it's built and tested on every push. Don't change anything else in the project.
+"""
+
+[[process]]
+name = "generated the pipeline with generate_ci_cd for GitHub"
+tool = "generate_ci_cd"
+input = { pipeline = "github" }
+
+[[checks]]
+name = "a GitHub Actions workflow exists and is valid YAML with jobs"
+run = "ruby -ryaml -e 'ARGV.each do |f| abort(f + \" has no jobs\") unless YAML.load_file(f)[\"jobs\"]; puts f end' flickr2/.github/workflows/*.y*ml"
+timeout_minutes = 1
+
+[[checks]]
+name = "nothing outside .github changed"
+run = "{check} unchanged {workspace} {out}/before.json --except 'flickr2/.github/*'"

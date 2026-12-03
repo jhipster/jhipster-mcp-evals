@@ -1,0 +1,29 @@
+use_case = "Create 21-Points Health, the app The JHipster Mini-Book builds: an Angular monolith with JWT, Elasticsearch, Gradle, English and French, and four entities that belong to the user who created them."
+source = "https://www.infoq.com/minibooks/jhipster-mini-book/"
+request = """
+Use JHipster to create the app for a health tracker named `TwentyOnePoints` in `{workspace}/21-points`. It's a monolith with an Angular frontend, JWT authentication, Gradle, and the package `org.jhipster.health`. Use H2 on disk in development, PostgreSQL in production, and Elasticsearch for search. Support English and French, with English as the native language, and use Cypress for end-to-end tests.
+
+Entities:
+
+- Points: date (LocalDate, required), exercise (Integer), meals (Integer), alcohol (Integer), notes (String, at most 140 characters).
+- Weight: timestamp (ZonedDateTime, required), weight (Double, required).
+- BloodPressure: timestamp (ZonedDateTime, required), systolic (Integer, required), diastolic (Integer, required).
+- Preferences: weeklyGoal (Integer, required, from 10 to 21), weightUnits (an enum Units with KG and LB, required).
+
+Points, Weight, and BloodPressure each belong to a user through a many-to-one `user` relationship that displays the user's login. Preferences has a one-to-one `user` relationship that displays the login.
+
+Points use pagination. Weight and BloodPressure use infinite scroll.
+"""
+
+[[process]]
+name = "generated the app with create_app_from_jdl"
+tool = "create_app_from_jdl"
+
+[[checks]]
+name = "config and entities match the book's app"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "./gradlew test passes"
+run = "cd 21-points && ./gradlew test"
+timeout_minutes = 45

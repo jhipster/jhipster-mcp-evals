@@ -1,0 +1,59 @@
+// flickr2 (the seed, from evals/flickr2-react/expected.jdl) split by the monolith_to_microservices prompt: a gallery
+// microservice on port 8081 that owns Album, Photo, and Tag, behind a gateway. The checks compare gallery's entities
+// fully, but only the gateway's applicationType, baseName, and authenticationType, because the prompt leaves the rest of
+// the gateway open (such as whether it lists the gallery's entities for its UI). Neither tutorial split this app.
+application {
+  config {
+    applicationType gateway
+    baseName gateway
+    packageName com.auth0.flickr2
+    authenticationType oauth2
+    prodDatabaseType postgresql
+    clientFramework react
+    enableTranslation true
+    nativeLanguage en
+    languages [en, es]
+  }
+  entities Album, Photo, Tag
+}
+application {
+  config {
+    applicationType microservice
+    baseName gallery
+    packageName com.auth0.flickr2
+    authenticationType oauth2
+    prodDatabaseType postgresql
+    serverPort 8081
+    enableTranslation true
+    nativeLanguage en
+    languages [en, es]
+  }
+  entities Album, Photo, Tag
+}
+entity Album {
+  title String required
+  description TextBlob
+  created Instant
+}
+entity Photo {
+  title String required
+  description TextBlob
+  image ImageBlob required
+  height Integer
+  width Integer
+  taken Instant
+  uploaded Instant
+}
+entity Tag {
+  name String required minlength(2)
+}
+relationship ManyToOne {
+  Album{user(login)} to User with builtInEntity
+  Photo{album(title)} to Album
+}
+relationship ManyToMany {
+  Photo{tag(name)} to Tag{photo}
+}
+paginate Album with pagination
+paginate Photo, Tag with infinite-scroll
+microservice Album, Photo, Tag with gallery

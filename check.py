@@ -3,8 +3,13 @@
 
   check.py matches <eval dir> <workspace>    the apps in <workspace> have the config and entities of the eval's
                                              expected.jdl (generated once with your jhipster, then cached)
+      --config KEY,KEY                       compare only these config keys
+      --app NAME=KEY,KEY                     for app NAME, compare only these config keys and not its entities
+  check.py expected <eval dir>               generate and cache the expected apps (the runner does this first)
   check.py snapshot <dir> <file>             record a hash of every file in <dir>
   check.py unchanged <dir> <file>            fail if any file changed since the snapshot
+      --only GLOB                            check only paths that match (repeatable)
+      --except GLOB                          ignore paths that match (repeatable)
 """
 import hashlib
 import json
@@ -12,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 CONFIG_KEYS = ['applicationType', 'baseName', 'packageName', 'authenticationType', 'databaseType', 'prodDatabaseType',
@@ -38,6 +44,19 @@ def norm(value):
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return str(value)
     return value
+
+
+def effective(config):
+    """A NoSQL databaseType implies the same dev and prod database, so `databaseType neo4j` alone equals the full form.
+    A SQL prodDatabaseType implies `databaseType sql`, JHipster's default, which it doesn't write to .yo-rc.json."""
+    config = dict(config)
+    db = config.get('databaseType')
+    if db and db not in ('sql', 'no'):
+        config.setdefault('prodDatabaseType', db)
+        config.setdefault('devDatabaseType', db)
+    if not db and config.get('prodDatabaseType') in ('postgresql', 'mysql', 'mariadb', 'mssql', 'oracle'):
+        config['databaseType'] = 'sql'
+    return config
 
 
 def entity_summary(path):
@@ -81,8 +100,10 @@ def expected_apps(eval_dir):
     return apps(out)
 
 
-def matches(eval_dir, workspace):
+def matches(eval_dir, workspace, keys=CONFIG_KEYS, app_keys=None):
+    """app_keys maps an app to the only config keys to compare for it; its entities aren't compared."""
     want_apps, have_apps = expected_apps(Path(eval_dir)), apps(Path(workspace))
+    app_keys = app_keys or {}
     problems = []
     for name, want_dir in sorted(want_apps.items()):
         have_dir = have_apps.get(name)
@@ -91,9 +112,12 @@ def matches(eval_dir, workspace):
             continue
         want = json.loads((want_dir / '.yo-rc.json').read_text())['generator-jhipster']
         have = json.loads((have_dir / '.yo-rc.json').read_text())['generator-jhipster']
-        for k in CONFIG_KEYS:
+        want, have = effective(want), effective(have)
+        for k in app_keys.get(name, keys):
             if k in want:
                 diff(f'{name} config {k}', norm(want[k]), norm(have.get(k)), problems)
+        if name in app_keys:
+            continue
         want_entities = {p.stem: entity_summary(p) for p in (want_dir / '.jhipster').glob('*.json')}
         have_entities = {p.stem: entity_summary(p) for p in (have_dir / '.jhipster').glob('*.json')}
         diff(f'{name} entity', want_entities, have_entities, problems)
@@ -113,18 +137,49 @@ def snapshot(root):
     return hashes
 
 
+def options(args, *names):
+    """Split repeatable `--name value` options out of args."""
+    rest, found, it = [], {n: [] for n in names}, iter(args)
+    for a in it:
+        if a in found:
+            found[a].append(next(it, ''))
+        else:
+            rest.append(a)
+    return rest, found
+
+
+def unchanged(root, file, only=(), exclude=()):
+    if not Path(file).exists():
+        print(f'No snapshot at {file}. The runner takes one after setup. With --reference, pass --before <dir>, '
+              'the workspace as it was before the change.')
+        return False
+    before, after = json.loads(Path(file).read_text()), snapshot(Path(root))
+    paths = {f for f in set(before) | set(after) if (not only or any(fnmatchcase(f, g) for g in only))
+             and not any(fnmatchcase(f, g) for g in exclude)}
+    if only and not paths:
+        print(f"No files match {' '.join(only)}, so there's nothing to compare. Check the patterns.")
+        return False
+    changed = sorted(f for f in paths if before.get(f) != after.get(f))
+    print('\n'.join(f'changed: {f}' for f in changed) or f'No files changed ({len(paths)} checked)')
+    return not changed
+
+
 def main():
     cmd, *args = sys.argv[1:] or ['help']
     if cmd == 'matches':
-        sys.exit(0 if matches(*args) else 1)
+        args, opts = options(args, '--config', '--app')
+        keys = opts['--config'][-1].split(',') if opts['--config'] else CONFIG_KEYS
+        app_keys = dict((a.split('=', 1)[0], a.split('=', 1)[1].split(',')) for a in opts['--app'])
+        sys.exit(0 if matches(*args, keys=keys, app_keys=app_keys) else 1)
+    if cmd == 'expected':
+        print(', '.join(sorted(expected_apps(Path(args[0])))))
+        return
     if cmd == 'snapshot':
         Path(args[1]).write_text(json.dumps(snapshot(Path(args[0]))))
         return
     if cmd == 'unchanged':
-        before, after = json.loads(Path(args[1]).read_text()), snapshot(Path(args[0]))
-        changed = sorted(f for f in set(before) | set(after) if before.get(f) != after.get(f))
-        print('\n'.join(f'changed: {f}' for f in changed) or 'No files changed')
-        sys.exit(1 if changed else 0)
+        args, opts = options(args, '--only', '--except')
+        sys.exit(0 if unchanged(*args, only=opts['--only'], exclude=opts['--except']) else 1)
     sys.exit(__doc__)
 
 

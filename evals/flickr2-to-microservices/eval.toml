@@ -1,0 +1,38 @@
+use_case = "Run the monolith_to_microservices prompt on flickr2: move Album, Photo, and Tag into a gallery microservice behind a gateway, generated into a new folder."
+source = "https://github.com/oktadev/auth0-react-native-jhipster-example/blob/main/app.jdl"
+setup = [
+  "mkdir flickr2 && cd flickr2 && cp {eval}/seed.jdl . && jhipster jdl seed.jdl --skip-install --skip-git --force --no-insight",
+]
+prompt = "monolith_to_microservices"
+
+[args]
+workingDirectory = "{workspace}/flickr2"
+targetDirectory = "{workspace}/micro"
+services = "gallery: Album, Photo, Tag"
+gatewayName = "gateway"
+
+[[process]]
+name = "read the monolith's model from jhipster://project/jdl"
+tool = "ReadMcpResourceTool"
+input = { uri = "jhipster://project/jdl" }
+
+[[process]]
+name = "validated the JDL with validate_jdl"
+tool = "validate_jdl"
+
+[[process]]
+name = "previewed with create_app_from_jdl dryRun"
+tool = "create_app_from_jdl"
+input = { dryRun = true }
+
+[[process]]
+name = "generated the apps with create_app_from_jdl"
+tool = "create_app_from_jdl"
+
+[[checks]]
+name = "gallery owns flickr2's entities on port 8081, behind an OAuth 2.0 gateway"
+run = "{check} matches {eval} {workspace}/micro --config applicationType,baseName,authenticationType,serverPort,entities --app gateway=applicationType,baseName,authenticationType"
+
+[[checks]]
+name = "the monolith is unchanged"
+run = "{check} unchanged {workspace} {out}/before.json --only 'flickr2/*'"

@@ -10,8 +10,9 @@ Claude Code runs with its own empty config directory, so your CLAUDE.md, memory,
 servers don't help (or hurt) the prompt. It signs in with your own credentials: ANTHROPIC_API_KEY or
 CLAUDE_CODE_OAUTH_TOKEN from the environment, or (on macOS) a token in the keychain item "jhipster-mcp-evals".
 
-usage: run.py <eval> [--trials N] [--model M] [--server <jhipster-mcp checkout>] [--reference <dir>]
+usage: run.py <eval> [--trials N] [--model M] [--server <jhipster-mcp checkout>] [--reference <dir> [--before <dir>]]
        --reference skips Claude and runs the checks against an existing workspace, to test the checks.
+       --before is that workspace as setup left it, for checks that compare against the snapshot (`unchanged`).
 """
 import argparse
 import json
@@ -51,6 +52,8 @@ def server_command(args):
 
 
 def server_label(args):
+    if args.baseline:
+        return 'none: baseline run with the jhipster CLI and no MCP server (--baseline)'
     if not args.server:
         return PACKAGE
     git = ['git', '-C', args.server]
@@ -97,7 +100,8 @@ def render(ev, workspace, args):
 def claude(prompt, workspace, out, args):
     mcp = out / 'mcp.json'
     cmd = server_command(args)
-    mcp.write_text(json.dumps({'mcpServers': {'jhipster': {'command': cmd[0], 'args': cmd[1:]}}}))
+    servers = {} if args.baseline else {'jhipster': {'command': cmd[0], 'args': cmd[1:]}}
+    mcp.write_text(json.dumps({'mcpServers': servers}))
     config = WORK / 'claude-config' / out.relative_to(ROOT / 'runs')
     env = dict(os.environ)
     if not args.inherit_config:
@@ -107,22 +111,30 @@ def claude(prompt, workspace, out, args):
         env.pop('CLAUDE_CODE_OAUTH_TOKEN', None)
         env[args.credential[0]] = args.credential[1]
     cmd = ['claude', '-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', args.model,
-           '--permission-mode', 'acceptEdits', '--allowedTools', *TOOLS, '--mcp-config', str(mcp),
+           '--permission-mode', 'acceptEdits', '--allowedTools', *TOOLS, *(['Bash(jhipster:*)'] if args.baseline else []), '--mcp-config', str(mcp),
            '--strict-mcp-config', '--no-session-persistence', '--max-budget-usd', str(args.max_budget_usd)]
     if args.inherit_config:
         cmd += ['--setting-sources', 'project']
     r = run(cmd, workspace, out / 'claude.jsonl', args.timeout_minutes * 60, env)
     shutil.rmtree(config, ignore_errors=True)
     result = {'exit': r['exit'], 'seconds': r['seconds'], 'tool_calls': []}
+    calls = {}
     for line in (out / 'claude.jsonl').read_text().splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
+        content = event.get('message', {}).get('content', []) if isinstance(event.get('message'), dict) else []
         if event.get('type') == 'assistant':
-            for block in event.get('message', {}).get('content', []):
+            for block in content:
                 if block.get('type') == 'tool_use':
-                    result['tool_calls'].append({'name': block['name'], 'input': block.get('input', {})})
+                    call = {'name': block['name'], 'input': block.get('input', {}), 'failed': False}
+                    calls[block.get('id')] = call
+                    result['tool_calls'].append(call)
+        elif event.get('type') == 'user' and isinstance(content, list):
+            for block in content:
+                if block.get('type') == 'tool_result' and block.get('is_error') and block.get('tool_use_id') in calls:
+                    calls[block['tool_use_id']]['failed'] = True
         elif event.get('type') == 'result':
             result.update(turns=event.get('num_turns'), cost_usd=event.get('total_cost_usd'),
                           error=event.get('is_error'), answer=(event.get('result') or '')[-3000:],
@@ -131,8 +143,9 @@ def claude(prompt, workspace, out, args):
 
 
 def matches(call, step):
-    name = step['tool']
-    if call['name'] not in (name, f'mcp__jhipster__{name}'):
+    """A step names a tool (or a list of alternatives) and input values to expect. Failed calls don't count."""
+    names = step['tool'] if isinstance(step['tool'], list) else [step['tool']]
+    if call.get('failed') or not any(call['name'] in (n, f'mcp__jhipster__{n}') for n in names):
         return False
     for key, want in step.get('input', {}).items():
         have = call['input'].get(key)
@@ -159,6 +172,9 @@ def trial(ev, ev_dir, args, out):
     out.mkdir(parents=True)
     if args.reference:
         workspace, result = Path(args.reference).resolve(), {'reference': args.reference}
+        if args.before:
+            run(['python3', str(ROOT / 'check.py'), 'snapshot', str(Path(args.before).resolve()),
+                 str(out / 'before.json')], workspace, out / 'snapshot.log', 600)
     else:
         workspace = WORK / out.relative_to(ROOT / 'runs')
         workspace.mkdir(parents=True)
@@ -174,7 +190,8 @@ def trial(ev, ev_dir, args, out):
             out / 'snapshot.log', 600)
         result['claude'] = claude(render(ev, workspace, args), workspace, out, args)
         (out / 'answer.txt').write_text(result['claude'].get('answer', ''))
-        result['process'] = process(ev.get('process', []), result['claude']['tool_calls'])
+        if not args.baseline:
+            result['process'] = process(ev.get('process', []), result['claude']['tool_calls'])
     values = {'workspace': workspace, 'eval': ev_dir, 'out': out, 'check': f"python3 {ROOT / 'check.py'}"}
     result['checks'] = []
     for i, c in enumerate(ev['checks']):
@@ -204,7 +221,8 @@ def report(name, ev, results, args, path, started):
     if not args.reference:
         config = ('your own Claude Code sign-in (--inherit-config)' if args.inherit_config
                   else 'a clean Claude Code config')
-        lines += [f'- Model: {args.model}, with {config} and only jhipster-mcp attached',
+        attached = 'the jhipster CLI and no MCP servers' if args.baseline else 'only jhipster-mcp attached'
+        lines += [f'- Model: {args.model}, with {config} and {attached}',
                   f'- Server: {server_label(args)}']
     lines += [f"- JHipster {tool_version(['jhipster', '--version'])}, Node {tool_version(['node', '--version'])}, "
               f"{tool_version(['java', '-version'])}",
@@ -223,8 +241,8 @@ def report(name, ev, results, args, path, started):
     if not args.reference:
         costs = [r['claude'].get('cost_usd') or 0 for r in results if r.get('claude')]
         secs = [r['claude']['seconds'] for r in results if r.get('claude')]
-        lines.append('| Claude time | ' + ' | '.join(f"{r['claude']['seconds'] // 60}m" if r.get('claude') else '–'
-                                                     for r in results) + f' | avg {sum(secs) // max(len(secs), 1) // 60}m |')
+        lines.append('| Claude time | ' + ' | '.join(f"{r['claude']['seconds']}s" if r.get('claude') else '–'
+                                                     for r in results) + f' | avg {sum(secs) // max(len(secs), 1)}s |')
         lines.append('| Cost | ' + ' | '.join(f"${r['claude'].get('cost_usd') or 0:.2f}" if r.get('claude') else '–'
                                               for r in results) + f' | total ${sum(costs):.2f} |')
     failures = [(i, r) for i, r in enumerate(results, 1) if not r['passed']]
@@ -240,6 +258,9 @@ def report(name, ev, results, args, path, started):
         c = r.get('claude', {})
         if c.get('denied'):
             lines.append(f"- Tools Claude was refused: {', '.join(sorted(set(c['denied'])))}")
+        failed = [t['name'].removeprefix('mcp__jhipster__') for t in c.get('tool_calls', []) if t.get('failed')]
+        if failed:
+            lines.append(f"- Tool calls that returned an error: {', '.join(failed)}")
         if c.get('answer'):
             lines += ['', 'Claude\'s last message:', '', '> ' + c['answer'].strip().replace('\n', '\n> ')]
         lines.append('')
@@ -253,13 +274,21 @@ def main():
     p.add_argument('eval')
     p.add_argument('--trials', type=int, default=5)
     p.add_argument('--model', default='claude-sonnet-5-5')
+    p.add_argument('--baseline', action='store_true',
+                   help='no MCP server: Claude gets the jhipster CLI instead, to measure what jhipster-mcp adds')
     p.add_argument('--server', help='a local jhipster-mcp checkout (built with npm run build) instead of ' + PACKAGE)
     p.add_argument('--max-budget-usd', type=float, default=10, help='per trial')
     p.add_argument('--timeout-minutes', type=int, default=60, help='for Claude, per trial')
     p.add_argument('--inherit-config', action='store_true',
                    help="use your signed-in Claude Code instead of a token (your user settings aren't loaded)")
+    p.add_argument('--jhipster-bin', help='a directory with the jhipster to use, put first on PATH (e.g. to test a generator branch)')
     p.add_argument('--reference')
+    p.add_argument('--before', help='with --reference: the workspace before the change, snapshotted for `unchanged` checks')
     args = p.parse_args()
+    # JHipster's test databases ask Testcontainers to reuse containers. Turn that off so trials don't share a database.
+    os.environ['TESTCONTAINERS_REUSE_ENABLE'] = 'false'
+    if args.jhipster_bin:
+        os.environ['PATH'] = str(Path(args.jhipster_bin).resolve()) + os.pathsep + os.environ['PATH']
     ev_dir = ROOT / 'evals' / args.eval
     if not ev_dir.is_dir():
         sys.exit(f"No eval named {args.eval}. Choose one of: {', '.join(sorted(d.name for d in (ROOT / 'evals').iterdir()))}")
@@ -275,8 +304,13 @@ def main():
                      'CLAUDE_CODE_OAUTH_TOKEN\n(on macOS you can store the token with '
                      '`security add-generic-password -a "$USER" -s jhipster-mcp-evals -w`),\n'
                      'or pass --inherit-config to use your signed-in Claude Code.')
+    if any('{check} matches' in c['run'] for c in ev['checks']):
+        r = subprocess.run(['python3', str(ROOT / 'check.py'), 'expected', str(ev_dir)], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f"Couldn't generate the expected apps from {ev_dir / 'expected.jdl'}:\n{(r.stdout + r.stderr)[-2000:]}")
     started = datetime.now()
-    base = ROOT / 'runs' / args.eval / (started.strftime('%Y%m%d-%H%M%S') + ('-reference' if args.reference else ''))
+    base = ROOT / 'runs' / args.eval / (started.strftime('%Y%m%d-%H%M%S') + ('-reference' if args.reference else '')
+                                       + ('-baseline' if args.baseline else ''))
     results = []
     for i in range(1, args.trials + 1):
         print(f'Trial {i}/{args.trials}...', flush=True)

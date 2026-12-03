@@ -1,0 +1,28 @@
+use_case = "Change pagination on three entities of 21-Points, an app whose entities were generated before JHipster 8 and don't mark their User relationships as built in."
+source = "https://www.infoq.com/minibooks/jhipster-mini-book/"
+setup = [
+  "mkdir 21-points && cd 21-points && cp {eval}/seed.jdl . && jhipster jdl seed.jdl --skip-install --skip-git --force --no-insight",
+  # The book's app was created with an older JHipster, so its entities have no relationshipWithBuiltInEntity
+  "cd 21-points && python3 {eval}/legacy-entities.py",
+]
+request = """
+I have a JHipster app named TwentyOnePoints in `{workspace}/21-points`. It's a health tracker with Points, Weight, BloodPressure, and Preferences entities. Use JHipster to change how their lists page:
+
+- Points use pagination, with page links.
+- Weight and BloodPressure use infinite scroll.
+
+Don't change anything else about the entities, including their relationships to User.
+"""
+
+[[process]]
+name = "changed the app with set_option or import_jdl"
+tool = ["set_option", "import_jdl"]
+
+[[checks]]
+name = "config and entities match 21-Points with pagination"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "./gradlew test passes"
+run = "cd 21-points && ./gradlew test"
+timeout_minutes = 45

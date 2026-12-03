@@ -9,7 +9,7 @@ It's a photo gallery with these entities:
 - Photo: title (String, required), description (TextBlob), image (ImageBlob, required), height (Integer), width (Integer), taken (Instant), uploaded (Instant). Each photo belongs to an album, through an `album` relationship that displays the album's title.
 - Tag: name (String, required, minimum length 2).
 
-Photos and tags are many-to-many: a `tag` relationship on Photo that displays the tag's name, and a `photo` relationship on Tag.
+Photos and tags are many-to-many: a `tag` relationship on Photo that displays the tag's name, and a `photo` relationship on Tag that displays the default (id).
 
 Albums use pagination. Photos and tags use infinite scroll.
 """

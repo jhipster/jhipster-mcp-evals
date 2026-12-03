@@ -14,7 +14,7 @@ Entities:
 - Tag: name (String, required, minimum length 2).
 - Product: title (String, required), price (BigDecimal, required, minimum 0), image (ImageBlob).
 
-Posts and tags are many-to-many: a `tag` relationship on Post that displays the tag's name, and a `post` relationship on Tag.
+Posts and tags are many-to-many: a `tag` relationship on Post that displays the tag's name, and a `post` relationship on Tag that displays the default (id).
 
 Posts and tags use infinite scroll. Products use pagination.
 

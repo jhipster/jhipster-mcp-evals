@@ -1,0 +1,32 @@
+use_case = "Run the add_audit_fields prompt on the Ultimate JHipster Workshop's blog, for Entry and Blog only."
+source = "https://github.com/oktadev/ultimate-jhipster-workshop/blob/master/lab-pwa/blog.jdl"
+setup = [
+  "mkdir blog && cd blog && cp {eval}/seed.jdl . && jhipster jdl seed.jdl --skip-install --skip-git --force --no-insight",
+]
+prompt = "add_audit_fields"
+
+[args]
+workingDirectory = "{workspace}/blog"
+entities = "Entry, Blog"
+
+[[process]]
+name = "read the project's current model from a jhipster://project resource"
+tool = "ReadMcpResourceTool"
+input = { uri = "jhipster://project/" }
+
+[[process]]
+name = "previewed the change with import_jdl dryRun"
+tool = "import_jdl"
+input = { dryRun = true }
+
+[[process]]
+name = "applied the change with import_jdl"
+tool = "import_jdl"
+
+[[checks]]
+name = "config and entities match the blog plus audit fields on Entry and Blog"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "Tag's source files are unchanged"
+run = "{check} unchanged {workspace} {out}/before.json --only 'blog/src/*Tag*' --only 'blog/src/*/tag[/.-]*'"

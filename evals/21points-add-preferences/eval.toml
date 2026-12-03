@@ -1,0 +1,28 @@
+use_case = "Add an entity with an enum and a one-to-one relationship to User to 21-Points, an app whose entities were generated before JHipster 8 and don't mark their User relationships as built in."
+source = "https://www.infoq.com/minibooks/jhipster-mini-book/"
+setup = [
+  "mkdir 21-points && cd 21-points && cp {eval}/seed.jdl . && jhipster jdl seed.jdl --skip-install --skip-git --force --no-insight",
+  # The book's app was created with an older JHipster, so its entities have no relationshipWithBuiltInEntity
+  "cd 21-points && python3 {eval}/legacy-entities.py",
+]
+request = """
+I have a JHipster app named TwentyOnePoints in `{workspace}/21-points`. It's a health tracker with Points, Weight, and BloodPressure entities, each related to the user who created it. Use JHipster to add user preferences:
+
+- Preferences: weeklyGoal (Integer, required, from 10 to 21), weightUnits (an enum Units with KG and LB, required).
+- Each user has one Preferences, through a one-to-one `user` relationship that displays the user's login.
+
+Leave Points, Weight, and BloodPressure as they are, including their relationships to User.
+"""
+
+[[process]]
+name = "changed the app with import_jdl, add_entity, or add_relationship"
+tool = ["import_jdl", "add_entity", "add_relationship"]
+
+[[checks]]
+name = "config and entities match 21-Points with Preferences"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "./gradlew test passes"
+run = "cd 21-points && ./gradlew test"
+timeout_minutes = 45

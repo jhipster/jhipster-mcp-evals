@@ -1,0 +1,30 @@
+use_case = "Run the scaffold_crud_monolith prompt to create the space app from \"Build a Secure Micronaut and Angular App with JHipster\" (2020), with the prompt's full CRUD options: pagination, a service layer, and DTOs on every entity."
+source = "https://github.com/oktadev/okta-jhipster-micronaut-example/blob/main/app.jdl"
+prompt = "scaffold_crud_monolith"
+
+[args]
+workingDirectory = "{workspace}/space"
+baseName = "space"
+database = "postgresql"
+auth = "oauth2"
+client = "angular"
+packageName = "org.jhipster.space"
+entities = """A space app with two entities. Use exactly these fields and validations, and no others:
+
+- SpaceEvent: name (String, required), date (LocalDate, required), description (TextBlob, required), photo (ImageBlob, required), type (required, an enum named SpaceEventType with the values LAUNCH and LANDING).
+- Mission: name (String, required), description (String).
+
+Each space event has one mission: a one-to-one `mission` relationship on SpaceEvent that displays the mission's name."""
+
+[[process]]
+name = "previewed the app with create_app_from_jdl dryRun"
+tool = "create_app_from_jdl"
+input = { dryRun = true }
+
+[[process]]
+name = "generated the app with create_app_from_jdl"
+tool = "create_app_from_jdl"
+
+[[checks]]
+name = "config and entities match the space app with the prompt's CRUD options"
+run = "{check} matches {eval} {workspace}"

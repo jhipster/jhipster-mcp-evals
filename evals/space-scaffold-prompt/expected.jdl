@@ -1,0 +1,43 @@
+// The space app's entities (from evals/space-angular/expected.jdl) with the config and options that the
+// scaffold_crud_monolith prompt asks for: databaseType sql with h2Disk in dev, Maven, and pagination, a service class, and
+// MapStruct DTOs on every entity. The tutorial's infinite scroll on SpaceEvent becomes pagination.
+application {
+  config {
+    applicationType monolith
+    baseName space
+    authenticationType oauth2
+    databaseType sql
+    prodDatabaseType postgresql
+    devDatabaseType h2Disk
+    clientFramework angular
+    buildTool maven
+    packageName org.jhipster.space
+  }
+  entities *
+}
+
+entity SpaceEvent {
+  name String required
+  date LocalDate required
+  description TextBlob required
+  photo ImageBlob required
+  type SpaceEventType required
+}
+
+entity Mission {
+  name String required
+  description String
+}
+
+enum SpaceEventType {
+  LAUNCH,
+  LANDING
+}
+
+relationship OneToOne {
+  SpaceEvent{mission(name)} to Mission
+}
+
+paginate * with pagination
+service * with serviceClass
+dto * with mapstruct

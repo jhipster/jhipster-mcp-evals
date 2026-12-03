@@ -1,0 +1,45 @@
+// Seed: a copy of evals/flickr2-react/expected.jdl. Setup generates it with JHipster 9.3.0 before Claude starts,
+// so there's a newer generator (9.4.0) to upgrade to.
+// flickr2 from oktadev/auth0-react-native-jhipster-example app.jdl. Its entities match auth0-full-stack-java-example/flickr2.jdl,
+// which has no application block. Changed for JHipster 9: `with builtInEntity` on the User relationship; removed testFrameworks [cypress].
+application {
+  config {
+    applicationType monolith
+    baseName flickr2
+    packageName com.auth0.flickr2
+    authenticationType oauth2
+    prodDatabaseType postgresql
+    
+    clientFramework react
+    enableTranslation true
+    nativeLanguage en
+    languages [en, es]
+  }
+  entities *
+}
+entity Album {
+  title String required
+  description TextBlob
+  created Instant
+}
+entity Photo {
+  title String required
+  description TextBlob
+  image ImageBlob required
+  height Integer
+  width Integer
+  taken Instant
+  uploaded Instant
+}
+entity Tag {
+  name String required minlength(2)
+}
+relationship ManyToOne {
+  Album{user(login)} to User with builtInEntity
+  Photo{album(title)} to Album
+}
+relationship ManyToMany {
+  Photo{tag(name)} to Tag{photo}
+}
+paginate Album with pagination
+paginate Photo, Tag with infinite-scroll

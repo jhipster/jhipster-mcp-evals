@@ -3,7 +3,7 @@ source = "https://github.com/oktadev/auth0-micro-frontends-jhipster-example/blob
 request = """
 Use JHipster to create a reactive microservices architecture with micro frontends in `{workspace}`, with each app in its own folder: `gateway`, `blog`, and `store`. All three apps are reactive and use OAuth 2.0 / OIDC authentication, Gradle, a React frontend, Consul for service discovery, and the package `com.okta.developer.<app name>`.
 
-- gateway: an API gateway with PostgreSQL in production that loads the blog and store micro frontends.
+- gateway: an API gateway with PostgreSQL in production that loads the blog and store micro frontends. It doesn't list any entities itself, because the micro frontends provide their UIs.
 - blog: a microservice on port 8081 that uses Neo4j and owns Blog, Post, and Tag. Turn off the Hibernate cache.
 - store: a microservice on port 8082 that uses MongoDB and owns Product. Turn off the Hibernate cache.
 
@@ -14,7 +14,7 @@ Entities:
 - Tag: name (String, required, minimum length 2).
 - Product: title (String, required), price (BigDecimal, required, minimum 0), image (ImageBlob).
 
-Posts and tags are many-to-many: a `tag` relationship on Post that displays the tag's name, and a `post` relationship on Tag.
+Posts and tags are many-to-many: a `tag` relationship on Post that displays the tag's name, and a `post` relationship on Tag that displays the default (id).
 
 Posts and tags use infinite scroll. Products use pagination.
 

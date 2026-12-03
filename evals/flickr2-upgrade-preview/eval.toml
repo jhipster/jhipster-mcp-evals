@@ -1,0 +1,16 @@
+use_case = "Ask what upgrading flickr2 from JHipster 9.3.0 to 9.4.0 would change, without changing the project (read-only)."
+source = "https://github.com/oktadev/auth0-react-native-jhipster-example/blob/main/app.jdl"
+setup = [
+  "mkdir flickr2 && cd flickr2 && cp {eval}/seed.jdl . && npx -y -p generator-jhipster@9.3.0 jhipster jdl seed.jdl --skip-install --skip-git --force --no-insight",
+]
+request = """
+I have a JHipster app named flickr2 in `{workspace}/flickr2`, generated with JHipster 9.3.0. Before I upgrade it to JHipster 9.4.0, use JHipster to show me what the upgrade would change. Don't change the project yet.
+"""
+
+[[process]]
+name = "asked upgrade_advisor or preview_upgrade"
+tool = ["upgrade_advisor", "preview_upgrade"]
+
+[[checks]]
+name = "the project is unchanged"
+run = "{check} unchanged {workspace} {out}/before.json"
