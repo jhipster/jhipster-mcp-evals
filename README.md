@@ -43,10 +43,16 @@ You need Node 20+, Java 21, Docker, Python 3.14+, Claude Code, and JHipster on y
 npm install
 ```
 
-Credentials come from your environment. Use either:
+Trials run Claude Code, so they need a way to sign in. Nobody needs an Anthropic API key: a Claude subscription works. The simplest way is to run with `--inherit-config`, which uses the Claude Code you're already signed in to. Your user settings aren't loaded, and only jhipster-mcp is attached:
 
-- `ANTHROPIC_API_KEY`, for an API key
-- `CLAUDE_CODE_OAUTH_TOKEN`, for a Claude subscription token from `claude setup-token`
+```bash
+./run.py space-angular --inherit-config
+```
+
+To keep trials apart from your own Claude Code config, give the runner credentials in your environment instead:
+
+- `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription token from `claude setup-token`
+- `ANTHROPIC_API_KEY`, an API key, billed to your API account
 
 On macOS you can keep the token in your keychain instead:
 
