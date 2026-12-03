@@ -99,14 +99,18 @@ def claude(prompt, workspace, out, args):
     cmd = server_command(args)
     mcp.write_text(json.dumps({'mcpServers': {'jhipster': {'command': cmd[0], 'args': cmd[1:]}}}))
     config = WORK / 'claude-config' / out.relative_to(ROOT / 'runs')
-    config.mkdir(parents=True)
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(config))
-    env.pop('ANTHROPIC_API_KEY', None)
-    env.pop('CLAUDE_CODE_OAUTH_TOKEN', None)
-    env[args.credential[0]] = args.credential[1]
+    env = dict(os.environ)
+    if not args.inherit_config:
+        config.mkdir(parents=True)
+        env['CLAUDE_CONFIG_DIR'] = str(config)
+        env.pop('ANTHROPIC_API_KEY', None)
+        env.pop('CLAUDE_CODE_OAUTH_TOKEN', None)
+        env[args.credential[0]] = args.credential[1]
     cmd = ['claude', '-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', args.model,
            '--permission-mode', 'acceptEdits', '--allowedTools', *TOOLS, '--mcp-config', str(mcp),
            '--strict-mcp-config', '--no-session-persistence', '--max-budget-usd', str(args.max_budget_usd)]
+    if args.inherit_config:
+        cmd += ['--setting-sources', 'project']
     r = run(cmd, workspace, out / 'claude.jsonl', args.timeout_minutes * 60, env)
     shutil.rmtree(config, ignore_errors=True)
     result = {'exit': r['exit'], 'seconds': r['seconds'], 'tool_calls': []}
@@ -198,7 +202,9 @@ def report(name, ev, results, args, path, started):
     lines = [f'# {name}: {passed}/{n} trials passed', '',
              ev['use_case'], '']
     if not args.reference:
-        lines += [f'- Model: {args.model}, with a clean Claude Code config and only jhipster-mcp attached',
+        config = ('your own Claude Code sign-in (--inherit-config)' if args.inherit_config
+                  else 'a clean Claude Code config')
+        lines += [f'- Model: {args.model}, with {config} and only jhipster-mcp attached',
                   f'- Server: {server_label(args)}']
     lines += [f"- JHipster {tool_version(['jhipster', '--version'])}, Node {tool_version(['node', '--version'])}, "
               f"{tool_version(['java', '-version'])}",
@@ -250,6 +256,8 @@ def main():
     p.add_argument('--server', help='a local jhipster-mcp checkout (built with npm run build) instead of ' + PACKAGE)
     p.add_argument('--max-budget-usd', type=float, default=10, help='per trial')
     p.add_argument('--timeout-minutes', type=int, default=60, help='for Claude, per trial')
+    p.add_argument('--inherit-config', action='store_true',
+                   help="use your signed-in Claude Code instead of a token (your user settings aren't loaded)")
     p.add_argument('--reference')
     args = p.parse_args()
     ev_dir = ROOT / 'evals' / args.eval
@@ -260,12 +268,13 @@ def main():
         sys.exit(f'{args.server}/dist/index.js is missing. Run `npm run build` in {args.server} first.')
     if args.reference:
         args.trials = 1
-    else:
+    elif not args.inherit_config:
         args.credential = credentials()
         if not args.credential[0]:
             sys.exit('No Claude credentials. Set ANTHROPIC_API_KEY, or run `claude setup-token` and set '
                      'CLAUDE_CODE_OAUTH_TOKEN\n(on macOS you can store the token with '
-                     '`security add-generic-password -a "$USER" -s jhipster-mcp-evals -w`).')
+                     '`security add-generic-password -a "$USER" -s jhipster-mcp-evals -w`),\n'
+                     'or pass --inherit-config to use your signed-in Claude Code.')
     started = datetime.now()
     base = ROOT / 'runs' / args.eval / (started.strftime('%Y%m%d-%H%M%S') + ('-reference' if args.reference else ''))
     results = []

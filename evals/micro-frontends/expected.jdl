@@ -1,3 +1,4 @@
+// From oktadev/auth0-micro-frontends-jhipster-example reactive-mf.jdl. Changed: removed testFrameworks [cypress].
 application {
   config {
     baseName gateway

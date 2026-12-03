@@ -1,4 +1,4 @@
-use_case = "Create the photo gallery from \"Full Stack Java with React, Spring Boot, and JHipster\" (2021) and \"Integrate React Native and Spring Boot Securely\" (2022): a React monolith with OAuth 2.0, two languages, and image uploads."
+use_case = "Create flickr2, the photo gallery backend from \"Integrate React Native and Spring Boot Securely\" (2022), with the entities from \"Full Stack Java with React, Spring Boot, and JHipster\" (2021): a React monolith with OAuth 2.0, two languages, and image uploads."
 source = "https://github.com/oktadev/auth0-react-native-jhipster-example/blob/main/app.jdl"
 request = """
 Use JHipster to create a monolith named `flickr2` in `{workspace}/flickr2`. Use a React frontend, OAuth 2.0 / OIDC authentication, PostgreSQL in production, Maven, and the package `com.auth0.flickr2`. Support English and Spanish, with English as the native language.

@@ -1,3 +1,5 @@
+// flickr2 from oktadev/auth0-react-native-jhipster-example app.jdl. Its entities match auth0-full-stack-java-example/flickr2.jdl,
+// which has no application block. Changed for JHipster 9: `with builtInEntity` on the User relationship; removed testFrameworks [cypress].
 application {
   config {
     applicationType monolith

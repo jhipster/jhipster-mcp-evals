@@ -1,7 +1,7 @@
-use_case = "Create the blog from the Ultimate JHipster Workshop and \"Use Ionic for JHipster to Create Mobile Apps\" (2018): an Angular monolith with JWT authentication."
-source = "https://github.com/oktadev/ultimate-jhipster-workshop/blob/main/lab-pwa/blog.jdl"
+use_case = "Create the blog from the Ultimate JHipster Workshop (2019): an Angular monolith with JWT authentication and two languages."
+source = "https://github.com/oktadev/ultimate-jhipster-workshop/blob/master/lab-pwa/blog.jdl"
 request = """
-Use JHipster to create a monolith named `blog` in `{workspace}/blog`. Use an Angular frontend, JWT authentication, PostgreSQL in production, Maven, and the package `com.okta.developer.blog`.
+Use JHipster to create a monolith named `blog` in `{workspace}/blog`. Use an Angular frontend, JWT authentication, PostgreSQL in production, Maven, and the package `org.jhipster.blog`. Support English and Spanish, with English as the native language.
 
 Entities:
 

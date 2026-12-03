@@ -1,14 +1,17 @@
-// The blog from the Ultimate JHipster Workshop (oktadev/ultimate-jhipster-workshop, lab-pwa) and
-// "Use Ionic for JHipster to Create Mobile Apps with OIDC Authentication" (okta-ionic-jhipster-example).
+// The blog from the Ultimate JHipster Workshop: entities from oktadev/ultimate-jhipster-workshop lab-pwa/blog.jdl,
+// config from lab-pwa/.yo-rc.json (JHipster 6.5.1). Changed for JHipster 9: `with builtInEntity` on the User relationship.
 application {
   config {
     baseName blog
     applicationType monolith
-    packageName com.okta.developer.blog
+    packageName org.jhipster.blog
     authenticationType jwt
     prodDatabaseType postgresql
     clientFramework angular
     buildTool maven
+    enableTranslation true
+    nativeLanguage en
+    languages [en, es]
   }
   entities *
 }

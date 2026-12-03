@@ -8,16 +8,16 @@ These evals run on your machine with your own Claude credentials. No keys are st
 
 | Eval | The app | What it covers |
 |---|---|---|
-| `flickr2-react` | Photo gallery from [Full Stack Java with React, Spring Boot, and JHipster](https://developer.okta.com/blog/2021/11/22/full-stack-java) | React monolith, OAuth 2.0, English and Spanish, image blobs, relationships to User, mixed pagination |
-| `blog-angular` | Blog from the [Ultimate JHipster Workshop](https://github.com/oktadev/ultimate-jhipster-workshop) | Angular monolith, JWT, min lengths, many-to-many, infinite scroll |
+| `flickr2-react` | Photo gallery from [Integrate React Native and Spring Boot Securely](https://developer.okta.com/blog/2022/10/12/integrate-react-native-and-spring-boot-securely) and [Full Stack Java with React, Spring Boot, and JHipster](https://developer.okta.com/blog/2021/11/22/full-stack-java) | React monolith, OAuth 2.0, English and Spanish, image blobs, relationships to User, mixed pagination |
+| `blog-angular` | Blog from the [Ultimate JHipster Workshop](https://github.com/oktadev/ultimate-jhipster-workshop) | Angular monolith, JWT, English and Spanish, min lengths, many-to-many, infinite scroll |
 | `space-angular` | Space app from [Build a Secure Micronaut and Angular App with JHipster](https://developer.okta.com/blog/2020/08/17/micronaut-jhipster-heroku) | Angular monolith, OAuth 2.0, an enum, one-to-one, LocalDate |
 | `reactive-microservices` | [Reactive Java Microservices with Spring Boot and JHipster](https://developer.okta.com/blog/2021/01/20/reactive-java-microservices) | Vue gateway, Neo4j and MongoDB microservices, Eureka, Gradle, Docker Compose |
-| `micro-frontends` | [Micro Frontends for Java Microservices](https://auth0.com/blog/micro-frontends-for-java-microservices/) | React micro frontends, Consul, Docker Compose, and Kubernetes |
+| `micro-frontends` | [Micro Frontends for Java Microservices](https://developer.okta.com/blog/2022/10/10/micro-frontends-java-microservices) | React micro frontends, Consul, Docker Compose, and Kubernetes |
 
 Each eval folder has:
 
 - `eval.toml`: the use case, the request (or an MCP prompt and its arguments), the tool calls to expect, and the checks
-- `expected.jdl`: the tutorial's JDL, updated for the current JHipster where needed
+- `expected.jdl`: the tutorial's JDL. Its header comment names the source and anything changed for the current JHipster.
 
 ## Setup
 

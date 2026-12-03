@@ -1,3 +1,6 @@
+// From oktadev/java-microservices-examples reactive-jhipster/reactive-ms.jdl.
+// Changed for JHipster 9: `with builtInEntity` on the User relationship; removed testFrameworks [cypress];
+// added serviceDiscoveryType eureka to the deployment, since JHipster 9 defaults deployments to Consul.
 application {
   config {
     baseName gateway 
@@ -87,6 +90,7 @@ microservice Blog, Post, Tag with blog
 
 deployment { 
   deploymentType docker-compose
+  serviceDiscoveryType eureka
   appsFolders [gateway, blog, store]
   dockerRepositoryName "mraible"
 }
