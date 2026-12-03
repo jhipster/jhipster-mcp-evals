@@ -37,7 +37,7 @@ Each eval folder has:
 
 ## Setup
 
-You need Node 20+, Java 21, Docker, Python 3.11+, Claude Code, and JHipster on your `PATH` (`npm install -g generator-jhipster`).
+You need Node 20+, Java 21, Docker, Python 3.14+, Claude Code, and JHipster on your `PATH` (`npm install -g generator-jhipster`).
 
 ```bash
 npm install
