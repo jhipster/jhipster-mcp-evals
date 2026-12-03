@@ -1,0 +1,22 @@
+use_case = "Add a Docker Compose deployment to the reactive microservices from \"Reactive Java Microservices with Spring Boot and JHipster\" (2021), after the apps exist. The apps use Eureka, which the deployment has to match."
+source = "https://github.com/oktadev/java-microservices-examples/blob/main/reactive-jhipster/reactive-ms.jdl"
+setup = [
+  "cp {eval}/seed.jdl . && jhipster jdl seed.jdl --skip-install --skip-git --force --no-insight",
+]
+request = """
+I have a reactive microservices architecture in `{workspace}`, generated with JHipster: a `gateway` and two microservices, `blog` and `store`, each in its own folder. Use JHipster to add a Docker Compose deployment for gateway, blog, and store, with `mraible` as the Docker repository name.
+"""
+
+[[process]]
+name = "generated the deployment with generate_deployment"
+tool = "generate_deployment"
+input = { deploymentType = "docker-compose" }
+
+[[checks]]
+name = "docker-compose/docker-compose.yml is valid (docker compose config)"
+run = "cd docker-compose && docker compose config -q"
+timeout_minutes = 2
+
+[[checks]]
+name = "gateway, blog, and store are unchanged"
+run = "{check} unchanged {workspace} {out}/before.json --only 'gateway/*' --only 'blog/*' --only 'store/*'"

@@ -25,6 +25,7 @@ These evals change one of the apps above, which their setup generates first, or 
 | `flickr2-to-microservices` | flickr2 | The `monolith_to_microservices` prompt: reading `jhipster://project/jdl`, `validate_jdl`, a dry run, then a gateway and a `gallery` microservice that owns Album, Photo, and Tag. The monolith must not change. |
 | `flickr2-ci-github` | flickr2 | `generate_ci_cd` for GitHub Actions: a valid workflow, and no other file changes |
 | `flickr2-upgrade-preview` | flickr2, generated with JHipster 9.3.0 | Read-only: what upgrading to 9.4.0 would change, from `upgrade_advisor` or `preview_upgrade`, with no file changes |
+| `reactive-microservices-deploy` | the reactive microservices, without their deployment | `generate_deployment` for Docker Compose: a valid `docker-compose.yml` that uses the apps' Eureka (JHipster 9.4 defaults deployments to Consul), and no changes to the apps |
 | `21points-add-preferences` | 21-Points, without Preferences | Adding Preferences (an enum, one-to-one to User) to entities in the pre-JHipster 8 format, whose User relationships aren't marked as built in, as in the book's app |
 | `21points-pagination` | 21-Points, without pagination | Adding pagination to three entities in the same pre-JHipster 8 format |
 
@@ -83,7 +84,7 @@ Each trial gets an empty workspace and a clean Claude Code config, so your CLAUD
 ## How the checks work
 
 - **Steps** come from Claude's tool calls, in order. Other calls may come between them. A call that returned an error doesn't count. A step can list alternative tools, such as `tool = ["upgrade_advisor", "preview_upgrade"]`.
-- **`check.py matches`** generates the eval's `expected.jdl` with your JHipster (cached after the first run). It then compares each app's `.yo-rc.json` config and `.jhipster/*.json` entities with what Claude built: fields, types, validations, enum values, relationships, display fields, pagination, DTOs, services, and microservice assignment. Any difference is printed. `--config KEY,KEY` compares only those config keys, and `--app NAME=KEY,KEY` compares only those keys for one app and skips its entities, for when the request leaves the rest open.
+- **`check.py matches`** generates the eval's `expected.jdl` with your JHipster (cached after the first run). It then compares each app's `.yo-rc.json` config and `.jhipster/*.json` entities with what Claude built: fields, types, validations, enum values, relationships, display fields, pagination, DTOs, services, and microservice assignment. A relationship to an entity other than User or Authority that's marked `with builtInEntity` counts as a difference, since it compiles but isn't what was asked for. Any difference is printed. `--config KEY,KEY` compares only those config keys, and `--app NAME=KEY,KEY` compares only those keys for one app and skips its entities, for when the request leaves the rest open.
 - **`check.py unchanged`** compares the workspace with the snapshot the runner takes after setup (`{out}/before.json`) and lists every file that changed. `--only GLOB` and `--except GLOB` narrow it to some files.
 - **Build checks** run the generated app's own build and tests.
 

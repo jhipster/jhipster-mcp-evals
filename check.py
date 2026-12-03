@@ -66,6 +66,10 @@ def entity_summary(path):
                                if f.get(k) is not None} for f in e.get('fields', [])}
     rels = {r['relationshipName']: {'type': r.get('relationshipType'), 'to': (r.get('otherEntityName') or '').lower(),
                                     'display': r.get('otherEntityField', 'id')} for r in e.get('relationships', [])}
+    for r in e.get('relationships', []):
+        # Only User and Authority are built in. JHipster's "X is not declared" hint can lead an agent to mark any entity so.
+        if r.get('relationshipWithBuiltInEntity') and (r.get('otherEntityName') or '').lower() not in ('user', 'authority'):
+            rels[r['relationshipName']]['builtIn'] = True
     options = {k: e.get(k, 'no') for k in ('pagination', 'dto', 'service', 'microserviceName')}
     return {'fields': fields, 'relationships': rels, 'options': options}
 
