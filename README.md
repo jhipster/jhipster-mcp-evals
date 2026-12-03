@@ -67,6 +67,17 @@ security add-generic-password -a "$USER" -s jhipster-mcp-evals -w
 
 Each trial gets an empty workspace and a clean Claude Code config, so your CLAUDE.md, memory, and other MCP servers don't affect it. Claude can use jhipster-mcp and read or write files. It can't run `jhipster` directly, so the app has to come from the server.
 
+## Self-test
+
+`selftest.py` checks the evals themselves, without Claude or credentials. For each eval, it runs the setup commands in an empty folder, generates the apps in `expected.jdl`, and checks that `check.py matches` accepts them. It doesn't build the apps.
+
+```bash
+./selftest.py                  # every eval
+./selftest.py space-angular    # one or more evals
+```
+
+GitHub Actions runs it on every push and pull request, and weekly, so a JHipster change that breaks an eval shows up there. To try another JHipster version, run the Self-test workflow by hand and give it a `generator-jhipster` version. The workflow has no secrets and never runs Claude.
+
 ## Reading a report
 
 `runs/<eval>/<time>/report.md` starts with the pass rate. A table follows with one row for each expected step and check and one column for each trial. Failed trials are listed below the table, with the steps they missed, the checks that failed, any tools Claude was refused, and Claude's last message. Each trial's logs, tool calls (`claude.jsonl`), and workspace path are in its `trial-N/` folder.
@@ -94,5 +105,6 @@ Each trial gets an empty workspace and a clean Claude Code config, so your CLAUD
 2. Write the request in `eval.toml` the way a developer would ask for the app. Name every field, type, validation, and relationship that `check.py matches` compares. Use `{workspace}` for the trial's directory.
 3. To test an MCP prompt instead of a plain request, set `prompt = "<name>"` and put its arguments in an `[args]` table.
 4. To change an existing app, copy its `expected.jdl` to `seed.jdl` and generate it in `setup`, a list of shell commands run in the empty workspace. `{workspace}` and `{eval}` (the eval's folder) are filled in.
-5. Run `--reference` against an app generated from `expected.jdl`. If it fails, the checks are wrong. Then run it against an app without the change, and check that `matches` fails. For `unchanged` checks, add `--before <dir>` with the workspace as setup left it.
-6. Commands in `eval.toml` are Python format strings, so write a literal `{` or `}` as `{{` or `}}`.
+5. Run `./selftest.py <name>` to check that setup and `expected.jdl` generate and that `matches` accepts the result.
+6. Run `--reference` against an app generated from `expected.jdl`. If it fails, the checks are wrong. Then run it against an app without the change, and check that `matches` fails. For `unchanged` checks, add `--before <dir>` with the workspace as setup left it.
+7. Commands in `eval.toml` are Python format strings, so write a literal `{` or `}` as `{{` or `}}`.
