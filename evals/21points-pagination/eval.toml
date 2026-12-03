@@ -26,3 +26,8 @@ run = "{check} matches {eval} {workspace}"
 name = "./gradlew test passes"
 run = "cd 21-points && ./gradlew test"
 timeout_minutes = 45
+
+[[process]]
+name = "made at most 2 changes to the project (more usually means it had to repair damage)"
+tool = ["import_jdl", "add_entity", "add_relationship", "set_option"]
+max_calls = 2

@@ -158,9 +158,15 @@ def matches(call, step):
 
 
 def process(steps, calls):
-    """Each step must happen, in this order, though other tool calls may come between them."""
+    """Each step must happen, in this order, though other tool calls may come between them. A step with max_calls
+    is a budget instead: it passes when the trial made at most that many calls to its tools."""
     results, i = [], 0
     for step in steps:
+        if 'max_calls' in step:  # a budget: at most N calls to these tools, failed ones included
+            names = step['tool'] if isinstance(step['tool'], list) else [step['tool']]
+            used = sum(any(c['name'] in (n, f'mcp__jhipster__{n}') for n in names) for c in calls)
+            results.append({'name': step['name'], 'passed': used <= step['max_calls'], 'used': used})
+            continue
         found = next((j for j in range(i, len(calls)) if matches(calls[j], step)), None)
         results.append({'name': step['name'], 'passed': found is not None})
         if found is not None:
@@ -311,6 +317,8 @@ def main():
     started = datetime.now()
     base = ROOT / 'runs' / args.eval / (started.strftime('%Y%m%d-%H%M%S') + ('-reference' if args.reference else '')
                                        + ('-baseline' if args.baseline else ''))
+    while base.exists():  # two runs of one eval started in the same second
+        base = base.with_name(base.name + '-' + str(os.getpid()))
     results = []
     for i in range(1, args.trials + 1):
         print(f'Trial {i}/{args.trials}...', flush=True)
