@@ -21,11 +21,6 @@ name = "validated the JDL with validate_jdl"
 tool = "validate_jdl"
 
 [[process]]
-name = "previewed with create_app_from_jdl dryRun"
-tool = "create_app_from_jdl"
-input = { dryRun = true }
-
-[[process]]
 name = "generated the apps with create_app_from_jdl"
 tool = "create_app_from_jdl"
 

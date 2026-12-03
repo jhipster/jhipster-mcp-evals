@@ -162,9 +162,10 @@ def process(steps, calls):
     is a budget instead: it passes when the trial made at most that many calls to its tools."""
     results, i = [], 0
     for step in steps:
-        if 'max_calls' in step:  # a budget: at most N calls to these tools, failed ones included
+        if 'max_calls' in step:  # a budget: at most N calls to these tools, failed ones included, previews (dryRun) not
             names = step['tool'] if isinstance(step['tool'], list) else [step['tool']]
-            used = sum(any(c['name'] in (n, f'mcp__jhipster__{n}') for n in names) for c in calls)
+            used = sum(any(c['name'] in (n, f'mcp__jhipster__{n}') for n in names) and not c['input'].get('dryRun')
+                       for c in calls)
             results.append({'name': step['name'], 'passed': used <= step['max_calls'], 'used': used})
             continue
         found = next((j for j in range(i, len(calls)) if matches(calls[j], step)), None)
