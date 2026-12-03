@@ -1,0 +1,9 @@
+{
+  "name": "jhipster-mcp-evals",
+  "private": true,
+  "description": "Checks that jhipster-mcp's prompts get an AI agent to a working JHipster app",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}

@@ -1,0 +1,40 @@
+use_case = "Create the architecture from \"Reactive Java Microservices with Spring Boot and JHipster\" (2021): a Vue gateway and two reactive microservices (Neo4j and MongoDB) with Eureka and a Docker Compose deployment."
+source = "https://github.com/oktadev/java-microservices-examples/blob/main/reactive-jhipster/reactive-ms.jdl"
+request = """
+Use JHipster to create a reactive microservices architecture in `{workspace}`, with each app in its own folder: `gateway`, `blog`, and `store`. All three apps are reactive and use OAuth 2.0 / OIDC authentication, Gradle, Eureka for service discovery, and the package `com.okta.developer.<app name>`.
+
+- gateway: an API gateway with a Vue frontend and PostgreSQL in production. It serves the entities from both microservices.
+- blog: a microservice on port 8081 that uses Neo4j and owns Blog, Post, and Tag. Turn off the Hibernate cache.
+- store: a microservice on port 8082 that uses MongoDB and owns Product. Turn off the Hibernate cache.
+
+Entities:
+
+- Blog: name (String, required, minimum length 3), handle (String, required, minimum length 2). Each blog belongs to a user, through a `user` relationship that displays the user's login.
+- Post: title (String, required), content (TextBlob, required), date (Instant, required). Each post belongs to a blog, through a `blog` relationship that displays the blog's name.
+- Tag: name (String, required, minimum length 2).
+- Product: title (String, required), price (BigDecimal, required, minimum 0), image (ImageBlob).
+
+Posts and tags are many-to-many: a `tag` relationship on Post that displays the tag's name, and a `post` relationship on Tag.
+
+Posts and tags use infinite scroll. Products use pagination.
+
+Also create a Docker Compose deployment for all three apps, with `mraible` as the Docker repository name.
+"""
+
+[[process]]
+name = "generated the apps with create_app_from_jdl"
+tool = "create_app_from_jdl"
+
+[[checks]]
+name = "config and entities match the original apps"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "Docker Compose config is valid"
+run = "cd docker-compose && docker compose config -q"
+timeout_minutes = 2
+
+[[checks]]
+name = "gateway, blog, and store compile (with tests)"
+run = "for app in gateway blog store; do (cd $app && ./gradlew -q compileTestJava) || exit 1; done"
+timeout_minutes = 30

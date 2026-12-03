@@ -1,0 +1,28 @@
+use_case = "Create the blog from the Ultimate JHipster Workshop and \"Use Ionic for JHipster to Create Mobile Apps\" (2018): an Angular monolith with JWT authentication."
+source = "https://github.com/oktadev/ultimate-jhipster-workshop/blob/main/lab-pwa/blog.jdl"
+request = """
+Use JHipster to create a monolith named `blog` in `{workspace}/blog`. Use an Angular frontend, JWT authentication, PostgreSQL in production, Maven, and the package `com.okta.developer.blog`.
+
+Entities:
+
+- Blog: name (String, required, minimum length 3), handle (String, required, minimum length 2). Each blog belongs to a user, through a `user` relationship that displays the user's login.
+- Entry: title (String, required), content (TextBlob, required), date (Instant, required). Each entry belongs to a blog, through a `blog` relationship that displays the blog's name.
+- Tag: name (String, required, minimum length 2).
+
+Entries and tags are many-to-many: a `tag` relationship on Entry that displays the tag's name, and an `entry` relationship on Tag.
+
+Entries and tags use infinite scroll.
+"""
+
+[[process]]
+name = "generated the app with create_app_from_jdl"
+tool = "create_app_from_jdl"
+
+[[checks]]
+name = "config and entities match the original app"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "./mvnw verify passes (backend and frontend tests)"
+run = "cd blog && ./mvnw -ntp -B verify"
+timeout_minutes = 45

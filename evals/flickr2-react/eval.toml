@@ -1,0 +1,28 @@
+use_case = "Create the photo gallery from \"Full Stack Java with React, Spring Boot, and JHipster\" (2021) and \"Integrate React Native and Spring Boot Securely\" (2022): a React monolith with OAuth 2.0, two languages, and image uploads."
+source = "https://github.com/oktadev/auth0-react-native-jhipster-example/blob/main/app.jdl"
+request = """
+Use JHipster to create a monolith named `flickr2` in `{workspace}/flickr2`. Use a React frontend, OAuth 2.0 / OIDC authentication, PostgreSQL in production, Maven, and the package `com.auth0.flickr2`. Support English and Spanish, with English as the native language.
+
+It's a photo gallery with these entities:
+
+- Album: title (String, required), description (TextBlob), created (Instant). Each album belongs to a user, through a `user` relationship that displays the user's login.
+- Photo: title (String, required), description (TextBlob), image (ImageBlob, required), height (Integer), width (Integer), taken (Instant), uploaded (Instant). Each photo belongs to an album, through an `album` relationship that displays the album's title.
+- Tag: name (String, required, minimum length 2).
+
+Photos and tags are many-to-many: a `tag` relationship on Photo that displays the tag's name, and a `photo` relationship on Tag.
+
+Albums use pagination. Photos and tags use infinite scroll.
+"""
+
+[[process]]
+name = "generated the app with create_app_from_jdl"
+tool = "create_app_from_jdl"
+
+[[checks]]
+name = "config and entities match the original app"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "./mvnw verify passes (backend and frontend tests)"
+run = "cd flickr2 && ./mvnw -ntp -B verify"
+timeout_minutes = 45

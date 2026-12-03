@@ -1,0 +1,27 @@
+use_case = "Create the space app from \"Build a Secure Micronaut and Angular App with JHipster\" (2020), with JHipster's Spring Boot backend: an Angular monolith with OAuth 2.0, an enum, and a one-to-one relationship."
+source = "https://github.com/oktadev/okta-jhipster-micronaut-example/blob/main/app.jdl"
+request = """
+Use JHipster to create a monolith named `space` in `{workspace}/space`. Use an Angular frontend, OAuth 2.0 / OIDC authentication, PostgreSQL in production, Maven, and the package `org.jhipster.space`.
+
+Entities:
+
+- SpaceEvent: name (String, required), date (LocalDate, required), description (TextBlob, required), photo (ImageBlob, required), type (required, an enum named SpaceEventType with the values LAUNCH and LANDING).
+- Mission: name (String, required), description (String).
+
+Each space event has one mission: a one-to-one `mission` relationship on SpaceEvent that displays the mission's name.
+
+Space events use infinite scroll. Missions use pagination.
+"""
+
+[[process]]
+name = "generated the app with create_app_from_jdl"
+tool = "create_app_from_jdl"
+
+[[checks]]
+name = "config and entities match the original app"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "./mvnw verify passes (backend and frontend tests)"
+run = "cd space && ./mvnw -ntp -B verify"
+timeout_minutes = 45

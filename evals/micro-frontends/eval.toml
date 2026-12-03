@@ -1,0 +1,45 @@
+use_case = "Create the architecture from \"Micro Frontends for Java Microservices\" (2022): a React gateway that loads micro frontends from two reactive microservices, with Consul, Docker Compose, and Kubernetes."
+source = "https://github.com/oktadev/auth0-micro-frontends-jhipster-example/blob/main/reactive-mf.jdl"
+request = """
+Use JHipster to create a reactive microservices architecture with micro frontends in `{workspace}`, with each app in its own folder: `gateway`, `blog`, and `store`. All three apps are reactive and use OAuth 2.0 / OIDC authentication, Gradle, a React frontend, Consul for service discovery, and the package `com.okta.developer.<app name>`.
+
+- gateway: an API gateway with PostgreSQL in production that loads the blog and store micro frontends.
+- blog: a microservice on port 8081 that uses Neo4j and owns Blog, Post, and Tag. Turn off the Hibernate cache.
+- store: a microservice on port 8082 that uses MongoDB and owns Product. Turn off the Hibernate cache.
+
+Entities:
+
+- Blog: name (String, required, minimum length 3), handle (String, required, minimum length 2). Each blog belongs to a user, through a `user` relationship that displays the user's login.
+- Post: title (String, required), content (TextBlob, required), date (Instant, required). Each post belongs to a blog, through a `blog` relationship that displays the blog's name.
+- Tag: name (String, required, minimum length 2).
+- Product: title (String, required), price (BigDecimal, required, minimum 0), image (ImageBlob).
+
+Posts and tags are many-to-many: a `tag` relationship on Post that displays the tag's name, and a `post` relationship on Tag.
+
+Posts and tags use infinite scroll. Products use pagination.
+
+Also create two deployments for all three apps, both using Consul and `mraible` as the Docker repository name: Docker Compose, and Kubernetes in the `demo` namespace with dynamic storage and a clustered database for store.
+"""
+
+[[process]]
+name = "generated the apps with create_app_from_jdl"
+tool = "create_app_from_jdl"
+
+[[checks]]
+name = "config and entities match the original apps"
+run = "{check} matches {eval} {workspace}"
+
+[[checks]]
+name = "Docker Compose config is valid"
+run = "cd docker-compose && docker compose config -q"
+timeout_minutes = 2
+
+[[checks]]
+name = "Kubernetes manifests exist for gateway, blog, and store"
+run = "ls kubernetes/gateway-k8s kubernetes/blog-k8s kubernetes/store-k8s"
+timeout_minutes = 1
+
+[[checks]]
+name = "gateway, blog, and store compile (with tests)"
+run = "for app in gateway blog store; do (cd $app && ./gradlew -q compileTestJava) || exit 1; done"
+timeout_minutes = 30
