@@ -117,15 +117,28 @@ def claude(prompt, workspace, out, args):
         cmd += ['--setting-sources', 'project']
     r = run(cmd, workspace, out / 'claude.jsonl', args.timeout_minutes * 60, env)
     shutil.rmtree(config, ignore_errors=True)
-    result = {'exit': r['exit'], 'seconds': r['seconds'], 'tool_calls': []}
+    return {'exit': r['exit'], 'seconds': r['seconds'], **transcript(out / 'claude.jsonl')}
+
+
+def transcript(path):
+    """Read Claude's stream-json output: its tool calls (and which ones failed), the model the session started with (Claude Code resolves aliases like sonnet), the models
+    that answered on the main thread, and the final result."""
+    result = {'tool_calls': [], 'session_model': None, 'models': []}
     calls = {}
-    for line in (out / 'claude.jsonl').read_text().splitlines():
+    for line in path.read_text().splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
         content = event.get('message', {}).get('content', []) if isinstance(event.get('message'), dict) else []
-        if event.get('type') == 'assistant':
+        if event.get('type') == 'system' and event.get('subtype') == 'init':
+            result['session_model'] = event.get('model')
+        elif event.get('type') == 'assistant':
+            model = event['message'].get('model') if isinstance(event.get('message'), dict) else None
+            # Subagents can use other models, and Claude Code writes some messages itself as <synthetic>.
+            if not event.get('parent_tool_use_id') and model and model != '<synthetic>' \
+                    and model not in result['models']:
+                result['models'].append(model)
             for block in content:
                 if block.get('type') == 'tool_use':
                     call = {'name': block['name'], 'input': block.get('input', {}), 'failed': False}
@@ -140,6 +153,15 @@ def claude(prompt, workspace, out, args):
                           error=event.get('is_error'), answer=(event.get('result') or '')[-3000:],
                           denied=[d.get('tool_name') for d in event.get('permission_denials', [])])
     return result
+
+
+def wrong_model(c):
+    """An endpoint can answer with a model other than the one asked for. Results must not be filed under the wrong
+    model's name, so say what answered instead, or None when every answer came from the requested model."""
+    others = [m for m in c['models'] if c['session_model'] and m != c['session_model']]
+    if others:
+        return f"Claude Code asked for {c['session_model']}, but {', '.join(others)} answered, so this trial doesn't count"
+    return None
 
 
 def matches(call, step):
@@ -197,6 +219,9 @@ def trial(ev, ev_dir, args, out):
             out / 'snapshot.log', 600)
         result['claude'] = claude(render(ev, workspace, args), workspace, out, args)
         (out / 'answer.txt').write_text(result['claude'].get('answer', ''))
+        if mismatch := wrong_model(result['claude']):
+            result.update(passed=False, error=mismatch)
+            return result
         if not args.baseline:
             result['process'] = process(ev.get('process', []), result['claude']['tool_calls'])
     values = {'workspace': workspace, 'eval': ev_dir, 'out': out, 'check': f"python3 {ROOT / 'check.py'}"}
@@ -229,7 +254,9 @@ def report(name, ev, results, args, path, started):
         config = ('your own Claude Code sign-in (--inherit-config)' if args.inherit_config
                   else 'a clean Claude Code config')
         attached = 'the jhipster CLI and no MCP servers' if args.baseline else 'only jhipster-mcp attached'
+        answered = sorted({m for r in results for m in r.get('claude', {}).get('models', [])})
         lines += [f'- Model: {args.model}, with {config} and {attached}',
+                  f"- Answered by: {', '.join(answered) or 'no model (Claude made no replies)'}",
                   f'- Server: {server_label(args)}']
     lines += [f"- JHipster {tool_version(['jhipster', '--version'])}, Node {tool_version(['node', '--version'])}, "
               f"{tool_version(['java', '-version'])}",
