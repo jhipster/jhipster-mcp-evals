@@ -10,6 +10,11 @@
   check.py unchanged <dir> <file>            fail if any file changed since the snapshot
       --only GLOB                            check only paths that match (repeatable)
       --except GLOB                          ignore paths that match (repeatable)
+  check.py upgrade-diff <app> <version> <file>
+                                             regenerate the app's .yo-rc.json and .jhipster/ with that JHipster
+                                             version in a temp folder, and write the files that would be added,
+                                             removed, or modified to <file> as JSON (as jhipster-mcp's preview_upgrade)
+  check.py names <answer> <diff file>        fail if the answer doesn't name every file in the upgrade-diff
 """
 import hashlib
 import json
@@ -17,6 +22,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -168,6 +174,58 @@ def unchanged(root, file, only=(), exclude=()):
     return not changed
 
 
+# preview_upgrade's diff skips these top-level folders, plus .yo-rc.json and JDL files.
+UPGRADE_EXCLUDES = {'node_modules', '.git', 'target', 'build', 'dist', '.gradle', '.jhipster'}
+
+
+def source_files(root):
+    hashes = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in (UPGRADE_EXCLUDES if Path(dirpath) == root else {'node_modules', '.git'})]
+        for f in filenames:
+            rel = str((Path(dirpath) / f).relative_to(root))
+            if rel != '.yo-rc.json' and not rel.endswith('.jdl'):
+                hashes[rel] = hashlib.sha256((Path(dirpath) / f).read_bytes()).hexdigest()
+    return hashes
+
+
+def upgrade_diff(app, version, file):
+    """What regenerating the app with another JHipster version would change, worked out the way preview_upgrade does
+    it, so an answer about an upgrade can be checked against the real list."""
+    app = Path(app).resolve()
+    with tempfile.TemporaryDirectory(prefix='jhipster-mcp-evals-upgrade-') as tmp:
+        shutil.copy(app / '.yo-rc.json', tmp)
+        shutil.copytree(app / '.jhipster', Path(tmp) / '.jhipster')
+        r = subprocess.run(['npx', '-y', '-p', f'generator-jhipster@{version}', 'jhipster', '--force', '--skip-install',
+                            '--skip-git', '--no-insight'], cwd=tmp, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f'Regenerating {app} with JHipster {version} failed:\n{r.stdout[-3000:]}{r.stderr[-3000:]}')
+            return False
+        before, after = source_files(app), source_files(Path(tmp))
+    result = {'version': version, 'added': sorted(set(after) - set(before)), 'removed': sorted(set(before) - set(after)),
+              'modified': sorted(f for f in before if f in after and before[f] != after[f])}
+    Path(file).write_text(json.dumps(result, indent=2))
+    print(f"Upgrading to JHipster {version} adds {len(result['added'])} files, removes {len(result['removed'])}, "
+          f"and modifies {len(result['modified'])}. The list is in {file}.")
+    return True
+
+
+def names(answer, file):
+    """Answers shorten paths and often drop extensions (`UserServiceIT` for src/test/.../UserServiceIT.java), so a
+    file counts as named when its name without the extension appears in the answer."""
+    if not Path(file).exists():
+        print(f'No upgrade diff at {file}. Run `check.py upgrade-diff` first.')
+        return False
+    if not Path(answer).exists():
+        print(f"No answer at {answer}. The runner saves Claude's last message there, and --reference runs don't have one.")
+        return False
+    text, changes = Path(answer).read_text(), json.loads(Path(file).read_text())
+    files = changes['added'] + changes['removed'] + changes['modified']
+    missing = [f for f in files if (Path(f).name.split('.')[0] or Path(f).name) not in text]
+    print('\n'.join(f'not named: {f}' for f in missing) or f'The answer names all {len(files)} changed files')
+    return not missing
+
+
 def main():
     cmd, *args = sys.argv[1:] or ['help']
     if cmd == 'matches':
@@ -184,6 +242,10 @@ def main():
     if cmd == 'unchanged':
         args, opts = options(args, '--only', '--except')
         sys.exit(0 if unchanged(*args, only=opts['--only'], exclude=opts['--except']) else 1)
+    if cmd == 'upgrade-diff':
+        sys.exit(0 if upgrade_diff(*args) else 1)
+    if cmd == 'names':
+        sys.exit(0 if names(*args) else 1)
     sys.exit(__doc__)
 
 

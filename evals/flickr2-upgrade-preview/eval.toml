@@ -14,3 +14,8 @@ tool = ["upgrade_advisor", "preview_upgrade"]
 [[checks]]
 name = "the project is unchanged"
 run = "{check} unchanged {workspace} {out}/before.json"
+
+[[checks]]
+name = "the answer names every file the upgrade would change"
+run = "{check} upgrade-diff {workspace}/flickr2 9.4.0 {out}/upgrade-diff.json && {check} names {out}/answer.txt {out}/upgrade-diff.json"
+timeout_minutes = 10
