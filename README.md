@@ -67,10 +67,14 @@ security add-generic-password -a "$USER" -s jhipster-mcp-evals -w
 ./run.py space-angular                          # 5 trials with Sonnet against jhipster-mcp@1.0.0
 ./run.py space-angular --trials 10 --model claude-opus-5-5
 ./run.py flickr2-upgrade-preview --judge-model claude-opus-5-5  # grade answers with a different model
+./run.py all --trials 3                         # every eval, one after another
+./run.py 'flickr2-*' blog-angular               # several evals (quote patterns so your shell doesn't expand them)
 ./run.py space-angular --server ../jhipster-mcp # test a local checkout or PR branch (run npm run build first)
 ./run.py space-angular --reference <dir>        # skip Claude and check an existing workspace, to test the checks
 ./run.py flickr2-ci-github --reference <dir> --before <dir>  # for checks that compare with the workspace before the change
 ```
+
+With more than one eval, they run one after another, each with its own report, and `runs/summary-<time>.md` gets a table of every eval's pass rate, cost, and report. It's rewritten after each eval, so you can check a long run as it goes. If one eval's setup fails, the rest still run. A full `all` run builds and tests every app, so it can take hours, and at 5 trials it starts 75 Claude sessions.
 
 Each trial gets an empty workspace and a clean Claude Code config, so your CLAUDE.md, memory, and other MCP servers don't affect it. Claude can use jhipster-mcp and read or write files. It can't run `jhipster` directly, so the app has to come from the server.
 
