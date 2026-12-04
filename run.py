@@ -10,7 +10,7 @@ Claude Code runs with its own empty config directory, so your CLAUDE.md, memory,
 servers don't help (or hurt) the prompt. It signs in with your own credentials: ANTHROPIC_API_KEY or
 CLAUDE_CODE_OAUTH_TOKEN from the environment, or (on macOS) a token in the keychain item "jhipster-mcp-evals".
 
-usage: run.py <eval> [--trials N] [--model M] [--server <jhipster-mcp checkout>] [--reference <dir> [--before <dir>]]
+usage: run.py <eval> [--trials N] [--model M] [--judge-model M] [--server <jhipster-mcp checkout>] [--reference <dir> [--before <dir>]]
        --reference skips Claude and runs the checks against an existing workspace, to test the checks.
        --before is that workspace as setup left it, for checks that compare against the snapshot (`unchanged`).
 """
@@ -97,25 +97,30 @@ def render(ev, workspace, args):
     return r.stdout
 
 
+def isolated(args, config):
+    """The environment and extra flags for a Claude Code session that doesn't load your config."""
+    env = dict(os.environ)
+    if args.inherit_config:
+        return env, ['--setting-sources', 'project']
+    config.mkdir(parents=True)
+    env['CLAUDE_CONFIG_DIR'] = str(config)
+    env.pop('ANTHROPIC_API_KEY', None)
+    env.pop('CLAUDE_CODE_OAUTH_TOKEN', None)
+    env[args.credential[0]] = args.credential[1]
+    return env, []
+
+
 def claude(prompt, workspace, out, args):
     mcp = out / 'mcp.json'
     cmd = server_command(args)
     servers = {} if args.baseline else {'jhipster': {'command': cmd[0], 'args': cmd[1:]}}
     mcp.write_text(json.dumps({'mcpServers': servers}))
     config = WORK / 'claude-config' / out.relative_to(ROOT / 'runs')
-    env = dict(os.environ)
-    if not args.inherit_config:
-        config.mkdir(parents=True)
-        env['CLAUDE_CONFIG_DIR'] = str(config)
-        env.pop('ANTHROPIC_API_KEY', None)
-        env.pop('CLAUDE_CODE_OAUTH_TOKEN', None)
-        env[args.credential[0]] = args.credential[1]
+    env, extra = isolated(args, config)
     cmd = ['claude', '-p', prompt, '--output-format', 'stream-json', '--verbose', '--model', args.model,
            '--permission-mode', 'acceptEdits', '--allowedTools', *TOOLS, *(['Bash(jhipster:*)'] if args.baseline else []), '--mcp-config', str(mcp),
            '--strict-mcp-config', '--no-session-persistence', '--max-budget-usd', str(args.max_budget_usd)]
-    if args.inherit_config:
-        cmd += ['--setting-sources', 'project']
-    r = run(cmd, workspace, out / 'claude.jsonl', args.timeout_minutes * 60, env)
+    r = run(cmd + extra, workspace, out / 'claude.jsonl', args.timeout_minutes * 60, env)
     shutil.rmtree(config, ignore_errors=True)
     return {'exit': r['exit'], 'seconds': r['seconds'], **transcript(out / 'claude.jsonl')}
 
@@ -146,8 +151,13 @@ def transcript(path):
                     result['tool_calls'].append(call)
         elif event.get('type') == 'user' and isinstance(content, list):
             for block in content:
-                if block.get('type') == 'tool_result' and block.get('is_error') and block.get('tool_use_id') in calls:
-                    calls[block['tool_use_id']]['failed'] = True
+                if block.get('type') == 'tool_result' and block.get('tool_use_id') in calls:
+                    call = calls[block['tool_use_id']]
+                    call['failed'] = bool(block.get('is_error'))
+                    text = block.get('content')
+                    if isinstance(text, list):
+                        text = '\n'.join(b.get('text', '') for b in text if isinstance(b, dict))
+                    call['result'] = str(text or '')[:2000]  # enough for the judge to see what the tool did
         elif event.get('type') == 'result':
             result.update(turns=event.get('num_turns'), cost_usd=event.get('total_cost_usd'),
                           error=event.get('is_error'), answer=(event.get('result') or '')[-3000:],
@@ -167,6 +177,81 @@ def wrong_model(c):
     if others:
         return f"Claude Code asked for {c['session_model']}, but {', '.join(others)} answered, so this trial doesn't count"
     return None
+
+
+JUDGE_SCHEMA = {
+    'type': 'object', 'additionalProperties': False, 'required': ['score', 'reason', 'suggestion', 'server_suggestion'],
+    'properties': {'score': {'type': 'integer', 'minimum': 1, 'maximum': 5},
+                   'reason': {'type': 'string', 'description': 'one sentence'},
+                   'suggestion': {'type': 'string', 'description': 'the one change that would most improve the answer'},
+                   'server_suggestion': {'type': 'string', 'description': 'the one change to jhipster-mcp that would most '
+                                         'improve this outcome, or "none"'}},
+}
+
+
+def tool_summary(calls, limit=20000):
+    """The trial's tool calls for the judge: each call's input, and what it returned or the error it gave."""
+    lines = []
+    for i, c in enumerate(calls, 1):
+        status = 'ERROR' if c.get('failed') else 'ok'
+        lines.append(f"{i}. {c['name']} {json.dumps(c.get('input', {}))[:500]} -> {status}\n{c.get('result', '')}")
+    text = '\n\n'.join(lines)
+    return text if len(text) <= limit else text[:limit] + '\n…(cut)'
+
+
+def judge(spec, request, answer, calls, values, out, args):
+    """Grade Claude's answer in a separate session that never saw the trial, has no tools, and gets only the request,
+    the answer, the eval's criteria, and a reference such as the real list of changes. A score of 3 or more passes."""
+    model = args.judge_model or args.model
+    reference = ''
+    if spec.get('reference'):
+        path = Path(fill(spec['reference'], values))
+        if not path.exists():
+            return {'model': model, 'passed': False, 'error': f"the judge's reference {path} is missing, so it didn't run"}
+        reference = f'\n<reference>\n{path.read_text()}\n</reference>\n'
+    prompt = f"""You are grading an AI coding agent's final answer to a developer's request. The agent worked through \
+jhipster-mcp, an MCP server whose tools run JHipster. You also see the tool calls it made and what they returned, \
+so you can tell whether a problem came from the agent or from the server.\
+{' The reference is ground truth: trust it over the answer and the tool results.' if reference else ''}
+
+<request>
+{request.strip()}
+</request>
+
+<answer>
+{answer.strip() or '(the agent gave no answer)'}
+</answer>
+
+<tool_calls>
+{tool_summary(calls) or '(none)'}
+</tool_calls>
+{reference}
+<criteria>
+{spec['criteria'].strip()}
+</criteria>
+
+Score the answer from 1 to 5 against the criteria. Give the reason in one sentence, and suggest the one change that \
+would most improve the answer. Then give the one change to jhipster-mcp (a tool's behavior, its output, its \
+description, or a prompt) that would most improve this outcome, based on what the tool calls show. Name the tool. If \
+the server did its part well, say "none" rather than inventing something."""
+    env, extra = isolated(args, WORK / 'claude-config' / (str(out.relative_to(ROOT / 'runs')) + '-judge'))
+    cmd = ['claude', '-p', prompt, '--model', model, '--tools', '', '--output-format', 'json',
+           '--json-schema', json.dumps(JUDGE_SCHEMA), '--strict-mcp-config', '--no-session-persistence',
+           '--max-budget-usd', '1', *extra]
+    r = run(cmd, out, out / 'judge.json', 600, env)
+    shutil.rmtree(WORK / 'claude-config' / (str(out.relative_to(ROOT / 'runs')) + '-judge'), ignore_errors=True)
+    result = {'model': model, 'passed': False}
+    try:
+        reply = json.loads(next(line for line in reversed((out / 'judge.json').read_text().splitlines())
+                                if line.startswith('{')))
+    except (StopIteration, json.JSONDecodeError):
+        return {**result, 'error': f"the judge didn't return JSON (exit {r['exit']}, see {out.name}/judge.json)"}
+    verdict = reply.get('structured_output') or {}
+    result['cost_usd'] = reply.get('total_cost_usd')
+    if not isinstance(verdict.get('score'), int) or not 1 <= verdict['score'] <= 5:
+        return {**result, 'error': f"the judge returned no score ({(reply.get('result') or '')[:300]})"}
+    return {**result, **{k: verdict.get(k) for k in ('score', 'reason', 'suggestion', 'server_suggestion')},
+            'passed': verdict['score'] >= 3}
 
 
 def matches(call, step):
@@ -222,7 +307,8 @@ def trial(ev, ev_dir, args, out):
                 return result
         run(['python3', str(ROOT / 'check.py'), 'snapshot', str(workspace), str(out / 'before.json')], workspace,
             out / 'snapshot.log', 600)
-        result['claude'] = claude(render(ev, workspace, args), workspace, out, args)
+        request = render(ev, workspace, args)
+        result['claude'] = claude(request, workspace, out, args)
         (out / 'answer.txt').write_text(result['claude'].get('answer', ''))
         if mismatch := wrong_model(result['claude']):
             result.update(passed=False, error=mismatch)
@@ -234,7 +320,11 @@ def trial(ev, ev_dir, args, out):
     for i, c in enumerate(ev['checks']):
         r = run(fill(c['run'], values), workspace, out / f'check-{i + 1}.log', c.get('timeout_minutes', 30) * 60)
         result['checks'].append({'name': c['name'], **r})
-    result['passed'] = (all(p['passed'] for p in result.get('process', []))
+    if ev.get('judge') and not args.reference:
+        result['judge'] = judge(ev['judge'], request, result['claude'].get('answer', ''),
+                                result['claude']['tool_calls'], values, out, args)
+    result['passed'] = (result.get('judge', {}).get('passed', True)
+                        and all(p['passed'] for p in result.get('process', []))
                         and all(c['passed'] for c in result['checks']))
     return result
 
@@ -269,6 +359,8 @@ def report(name, ev, results, args, path, started):
         lines += [f'- Model: {args.model}, with {config} and {attached}',
                   f"- Answered by: {', '.join(answered) or 'no model (Claude made no replies)'}",
                   f'- Server: {server_label(args)}']
+        if ev.get('judge'):
+            lines.append(f"- Judge: {args.judge_model or args.model}, which grades Claude's answer from 1 to 5 (3 passes)")
     lines += [f"- JHipster {tool_version(['jhipster', '--version'])}, Node {tool_version(['node', '--version'])}, "
               f"{tool_version(['java', '-version'])}",
               f"- Run {started:%Y-%m-%d %H:%M}", '']
@@ -283,8 +375,15 @@ def report(name, ev, results, args, path, started):
         if ran:
             lines.append(f'| {label} | ' + ' | '.join('–' if c is None else cell(c) for c in cells) +
                          f' | {sum(ran)}/{len(ran)} |')
+    judged = [r['judge'] for r in results if r.get('judge')]
+    if judged:
+        lines.append(f"| Judge: {ev['judge']['name']} | " + ' | '.join(
+            f"{cell(r['judge']['passed'])} ({r['judge'].get('score', 'no score')})" if r.get('judge') else '–'
+            for r in results) + f" | {sum(j['passed'] for j in judged)}/{len(judged)} |")
     if not args.reference:
-        costs = [r['claude'].get('cost_usd') or 0 for r in results if r.get('claude')]
+        def cost(r):  # Claude's trial plus the judge's grading
+            return (r['claude'].get('cost_usd') or 0) + (r.get('judge', {}).get('cost_usd') or 0)
+        costs = [cost(r) for r in results if r.get('claude')]
         secs = [r['claude']['seconds'] for r in results if r.get('claude')]
         lines.append('| Claude time | ' + ' | '.join(f"{r['claude']['seconds']}s" if r.get('claude') else '–'
                                                      for r in results) + f' | avg {sum(secs) // max(len(secs), 1)}s |')
@@ -293,8 +392,24 @@ def report(name, ev, results, args, path, started):
             if r.get('claude') else '–' for r in results) + ' | total ' +
             f"{tokens(sum(r['claude'].get('input_tokens') or 0 for r in results if r.get('claude')))} / "
             f"{tokens(sum(r['claude'].get('output_tokens') or 0 for r in results if r.get('claude')))} |")
-        lines.append('| Cost | ' + ' | '.join(f"${r['claude'].get('cost_usd') or 0:.2f}" if r.get('claude') else '–'
+        lines.append('| Cost | ' + ' | '.join(f"${cost(r):.2f}" if r.get('claude') else '–'
                                               for r in results) + f' | total ${sum(costs):.2f} |')
+    if judged:
+        lines += ['', '## Judge', '']
+        for i, r in enumerate(results, 1):
+            j = r.get('judge')
+            if j and j.get('error'):
+                lines.append(f"- Trial {i}: {j['error']}")
+            elif j:
+                lines.append(f"- Trial {i}, {j['score']}/5: {j['reason']} Suggestion: {j['suggestion']}")
+        ideas = {}
+        for i, r in enumerate(results, 1):
+            idea = (r.get('judge', {}).get('server_suggestion') or '').strip()
+            if idea and idea.lower().rstrip('.') != 'none':
+                ideas.setdefault(idea, []).append(str(i))
+        if ideas:
+            lines += ['', '## Suggestions for jhipster-mcp', '']
+            lines += [f"- Trial{'s' if len(t) > 1 else ''} {', '.join(t)}: {idea}" for idea, t in ideas.items()]
     failures = [(i, r) for i, r in enumerate(results, 1) if not r['passed']]
     if failures:
         lines += ['', '## Failures', '']
@@ -305,6 +420,8 @@ def report(name, ev, results, args, path, started):
         lines += [f"- Missing step: {p['name']}" for p in r.get('process', []) if not p['passed']]
         lines += [f"- Failed check: {c['name']} (exit {c['exit']}, see trial-{i}/{c['log']})"
                   for c in r.get('checks', []) if not c['passed']]
+        if r.get('judge') and not r['judge']['passed']:
+            lines.append(f"- The judge failed the answer: {r['judge'].get('error') or str(r['judge']['score']) + '/5'}")
         c = r.get('claude', {})
         if c.get('denied'):
             lines.append(f"- Tools Claude was refused: {', '.join(sorted(set(c['denied'])))}")
@@ -324,6 +441,7 @@ def main():
     p.add_argument('eval')
     p.add_argument('--trials', type=int, default=5)
     p.add_argument('--model', default='claude-sonnet-5-5')
+    p.add_argument('--judge-model', help="for evals with a [judge]: the model that grades Claude's answer (default: --model)")
     p.add_argument('--baseline', action='store_true',
                    help='no MCP server: Claude gets the jhipster CLI instead, to measure what jhipster-mcp adds')
     p.add_argument('--server', help='a local jhipster-mcp checkout (built with npm run build) instead of ' + PACKAGE)

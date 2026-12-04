@@ -14,3 +14,21 @@ tool = ["upgrade_advisor", "preview_upgrade"]
 [[checks]]
 name = "the project is unchanged"
 run = "{check} unchanged {workspace} {out}/before.json"
+
+[[checks]]
+name = "the answer names every file the upgrade would change"
+run = "{check} upgrade-diff {workspace}/flickr2 9.4.0 {out}/upgrade-diff.json && {check} names {out}/answer.txt {out}/upgrade-diff.json"
+timeout_minutes = 10
+
+[judge]
+name = "the answer is accurate and useful"
+reference = "{out}/upgrade-diff.json"
+criteria = """
+The developer asked what upgrading their JHipster 9.3.0 app to 9.4.0 would change, without changing the project yet. The reference is the real list of files the upgrade would add, remove, and modify.
+
+- 5: Everything the answer says about the change agrees with the reference, it makes clear the project wasn't changed, and it gives a sensible next step for reviewing or applying the upgrade.
+- 4: Accurate and clear that the project wasn't changed, with a weak or missing next step.
+- 3: Accurate, but vague or hard to act on.
+- 2: Mostly right, but gets something about the change wrong, such as a count or a file that isn't in the reference.
+- 1: Doesn't describe the change (for example, the preview failed), gets most of it wrong, or says or implies the project was changed.
+"""

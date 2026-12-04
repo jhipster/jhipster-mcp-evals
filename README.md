@@ -24,7 +24,7 @@ These evals change one of the apps above, which their setup generates first, or 
 | `space-scaffold-prompt` | an empty folder | The `scaffold_crud_monolith` prompt for the space app, which adds pagination, a service class, and MapStruct DTOs to every entity |
 | `flickr2-to-microservices` | flickr2 | The `monolith_to_microservices` prompt: reading `jhipster://project/jdl`, `validate_jdl`, a dry run, then a gateway and a `gallery` microservice that owns Album, Photo, and Tag. The monolith must not change. |
 | `flickr2-ci-github` | flickr2 | `generate_ci_cd` for GitHub Actions: a valid workflow, and no other file changes |
-| `flickr2-upgrade-preview` | flickr2, generated with JHipster 9.3.0 | Read-only: what upgrading to 9.4.0 would change, from `upgrade_advisor` or `preview_upgrade`, with no file changes |
+| `flickr2-upgrade-preview` | flickr2, generated with JHipster 9.3.0 | Read-only: what upgrading to 9.4.0 would change, from `upgrade_advisor` or `preview_upgrade`, with no file changes and an answer that names every file the upgrade would change |
 | `reactive-microservices-deploy` | the reactive microservices, without their deployment | `generate_deployment` for Docker Compose: a valid `docker-compose.yml` that uses the apps' Eureka (JHipster 9.4 defaults deployments to Consul), and no changes to the apps |
 | `21points-add-preferences` | 21-Points, without Preferences | Adding Preferences (an enum, one-to-one to User) to entities in the pre-JHipster 8 format, whose User relationships aren't marked as built in, as in the book's app |
 | `21points-pagination` | 21-Points, without pagination | Adding pagination to three entities in the same pre-JHipster 8 format |
@@ -66,6 +66,7 @@ security add-generic-password -a "$USER" -s jhipster-mcp-evals -w
 ```bash
 ./run.py space-angular                          # 5 trials with Sonnet against jhipster-mcp@1.0.0
 ./run.py space-angular --trials 10 --model claude-opus-5-5
+./run.py flickr2-upgrade-preview --judge-model claude-opus-5-5  # grade answers with a different model
 ./run.py space-angular --server ../jhipster-mcp # test a local checkout or PR branch (run npm run build first)
 ./run.py space-angular --reference <dir>        # skip Claude and check an existing workspace, to test the checks
 ./run.py flickr2-ci-github --reference <dir> --before <dir>  # for checks that compare with the workspace before the change
@@ -105,8 +106,10 @@ GitHub Actions runs it on every push and pull request, and weekly, so a JHipster
 - **Steps** come from Claude's tool calls, in order. Other calls may come between them. A call that returned an error doesn't count. A step can list alternative tools, such as `tool = ["upgrade_advisor", "preview_upgrade"]`.
 - **`check.py matches`** generates the eval's `expected.jdl` with your JHipster (cached after the first run). It then compares each app's `.yo-rc.json` config and `.jhipster/*.json` entities with what Claude built: fields, types, validations, enum values, relationships, display fields, pagination, DTOs, services, and microservice assignment. A relationship to an entity other than User or Authority that's marked `with builtInEntity` counts as a difference, since it compiles but isn't what was asked for. Any difference is printed. `--config KEY,KEY` compares only those config keys, and `--app NAME=KEY,KEY` compares only those keys for one app and skips its entities, for when the request leaves the rest open.
 - **`check.py unchanged`** compares the workspace with the snapshot the runner takes after setup (`{out}/before.json`) and lists every file that changed. `--only GLOB` and `--except GLOB` narrow it to some files.
+- **`check.py upgrade-diff`** works out what regenerating an app with another JHipster version would change, the way jhipster-mcp's `preview_upgrade` does: it regenerates a copy of the app's `.yo-rc.json` and `.jhipster/` in a temp folder and compares the files. **`check.py names`** then checks that Claude's answer names every one of those files. Answers shorten paths and often drop extensions, so a file counts as named when its name without the extension appears (`UserServiceIT` for `src/test/java/.../UserServiceIT.java`). The answer is `{out}/answer.txt`, so these checks need a real trial and fail with `--reference`.
 - **Build checks** run the generated app's own build and tests.
 - **The model** that answered has to be the one Claude Code asked for. An endpoint can answer with a different model than the one requested, so the runner reads the model from each of Claude's replies, leaving out subagents', and fails the trial without running its checks when one doesn't match. That way results never end up under the wrong model's name.
+- **The judge**, for evals with a `[judge]` table, grades Claude's final answer when a check can't say whether it's any good. It runs in a separate Claude Code session that never saw the trial and has no tools. It gets the request, the answer, the trial's tool calls and what they returned, the eval's `criteria`, and optionally a `reference` file a check wrote, such as the real list of changes. It returns a score from 1 to 5, a one-sentence reason, one suggestion for the answer, and one for jhipster-mcp (or `none` when the server did its part), as JSON checked against a schema. A score of 3 or more passes. The report shows each trial's score, reason, and suggestion, then lists the suggestions for jhipster-mcp with the trials that gave them, and its cost includes the judge's. `--judge-model` picks the model, which defaults to `--model`. Judges don't run with `--reference`.
 
 ## Add an eval
 
@@ -116,4 +119,5 @@ GitHub Actions runs it on every push and pull request, and weekly, so a JHipster
 4. To change an existing app, copy its `expected.jdl` to `seed.jdl` and generate it in `setup`, a list of shell commands run in the empty workspace. `{workspace}` and `{eval}` (the eval's folder) are filled in.
 5. Run `./selftest.py <name>` to check that setup and `expected.jdl` generate and that `matches` accepts the result.
 6. Run `--reference` against an app generated from `expected.jdl`. If it fails, the checks are wrong. Then run it against an app without the change, and check that `matches` fails. For `unchanged` checks, add `--before <dir>` with the workspace as setup left it.
-7. Commands in `eval.toml` are Python format strings, so write a literal `{` or `}` as `{{` or `}}`.
+7. When the answer matters and a check can't grade it, add a `[judge]` table with a `name`, `criteria` (what each score from 1 to 5 means), and optionally a `reference`, a file one of the checks writes, such as `{out}/upgrade-diff.json`.
+8. Commands in `eval.toml` are Python format strings, so write a literal `{` or `}` as `{{` or `}}`.
