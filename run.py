@@ -151,8 +151,13 @@ def transcript(path):
                     result['tool_calls'].append(call)
         elif event.get('type') == 'user' and isinstance(content, list):
             for block in content:
-                if block.get('type') == 'tool_result' and block.get('is_error') and block.get('tool_use_id') in calls:
-                    calls[block['tool_use_id']]['failed'] = True
+                if block.get('type') == 'tool_result' and block.get('tool_use_id') in calls:
+                    call = calls[block['tool_use_id']]
+                    call['failed'] = bool(block.get('is_error'))
+                    text = block.get('content')
+                    if isinstance(text, list):
+                        text = '\n'.join(b.get('text', '') for b in text if isinstance(b, dict))
+                    call['result'] = str(text or '')[:2000]  # enough for the judge to see what the tool did
         elif event.get('type') == 'result':
             result.update(turns=event.get('num_turns'), cost_usd=event.get('total_cost_usd'),
                           error=event.get('is_error'), answer=(event.get('result') or '')[-3000:],
@@ -175,14 +180,26 @@ def wrong_model(c):
 
 
 JUDGE_SCHEMA = {
-    'type': 'object', 'additionalProperties': False, 'required': ['score', 'reason', 'suggestion'],
+    'type': 'object', 'additionalProperties': False, 'required': ['score', 'reason', 'suggestion', 'server_suggestion'],
     'properties': {'score': {'type': 'integer', 'minimum': 1, 'maximum': 5},
                    'reason': {'type': 'string', 'description': 'one sentence'},
-                   'suggestion': {'type': 'string', 'description': 'the one change that would most improve the answer'}},
+                   'suggestion': {'type': 'string', 'description': 'the one change that would most improve the answer'},
+                   'server_suggestion': {'type': 'string', 'description': 'the one change to jhipster-mcp that would most '
+                                         'improve this outcome, or "none"'}},
 }
 
 
-def judge(spec, request, answer, values, out, args):
+def tool_summary(calls, limit=20000):
+    """The trial's tool calls for the judge: each call's input, and what it returned or the error it gave."""
+    lines = []
+    for i, c in enumerate(calls, 1):
+        status = 'ERROR' if c.get('failed') else 'ok'
+        lines.append(f"{i}. {c['name']} {json.dumps(c.get('input', {}))[:500]} -> {status}\n{c.get('result', '')}")
+    text = '\n\n'.join(lines)
+    return text if len(text) <= limit else text[:limit] + '\n…(cut)'
+
+
+def judge(spec, request, answer, calls, values, out, args):
     """Grade Claude's answer in a separate session that never saw the trial, has no tools, and gets only the request,
     the answer, the eval's criteria, and a reference such as the real list of changes. A score of 3 or more passes."""
     model = args.judge_model or args.model
@@ -192,8 +209,10 @@ def judge(spec, request, answer, values, out, args):
         if not path.exists():
             return {'model': model, 'passed': False, 'error': f"the judge's reference {path} is missing, so it didn't run"}
         reference = f'\n<reference>\n{path.read_text()}\n</reference>\n'
-    prompt = f"""You are grading an AI coding agent's final answer to a developer's request. You can't see what the agent \
-did, only its answer.{' The reference is ground truth: trust it over the answer.' if reference else ''}
+    prompt = f"""You are grading an AI coding agent's final answer to a developer's request. The agent worked through \
+jhipster-mcp, an MCP server whose tools run JHipster. You also see the tool calls it made and what they returned, \
+so you can tell whether a problem came from the agent or from the server.\
+{' The reference is ground truth: trust it over the answer and the tool results.' if reference else ''}
 
 <request>
 {request.strip()}
@@ -202,13 +221,19 @@ did, only its answer.{' The reference is ground truth: trust it over the answer.
 <answer>
 {answer.strip() or '(the agent gave no answer)'}
 </answer>
+
+<tool_calls>
+{tool_summary(calls) or '(none)'}
+</tool_calls>
 {reference}
 <criteria>
 {spec['criteria'].strip()}
 </criteria>
 
 Score the answer from 1 to 5 against the criteria. Give the reason in one sentence, and suggest the one change that \
-would most improve the answer."""
+would most improve the answer. Then give the one change to jhipster-mcp (a tool's behavior, its output, its \
+description, or a prompt) that would most improve this outcome, based on what the tool calls show. Name the tool. If \
+the server did its part well, say "none" rather than inventing something."""
     env, extra = isolated(args, WORK / 'claude-config' / (str(out.relative_to(ROOT / 'runs')) + '-judge'))
     cmd = ['claude', '-p', prompt, '--model', model, '--tools', '', '--output-format', 'json',
            '--json-schema', json.dumps(JUDGE_SCHEMA), '--strict-mcp-config', '--no-session-persistence',
@@ -225,7 +250,8 @@ would most improve the answer."""
     result['cost_usd'] = reply.get('total_cost_usd')
     if not isinstance(verdict.get('score'), int) or not 1 <= verdict['score'] <= 5:
         return {**result, 'error': f"the judge returned no score ({(reply.get('result') or '')[:300]})"}
-    return {**result, **{k: verdict.get(k) for k in ('score', 'reason', 'suggestion')}, 'passed': verdict['score'] >= 3}
+    return {**result, **{k: verdict.get(k) for k in ('score', 'reason', 'suggestion', 'server_suggestion')},
+            'passed': verdict['score'] >= 3}
 
 
 def matches(call, step):
@@ -295,7 +321,8 @@ def trial(ev, ev_dir, args, out):
         r = run(fill(c['run'], values), workspace, out / f'check-{i + 1}.log', c.get('timeout_minutes', 30) * 60)
         result['checks'].append({'name': c['name'], **r})
     if ev.get('judge') and not args.reference:
-        result['judge'] = judge(ev['judge'], request, result['claude'].get('answer', ''), values, out, args)
+        result['judge'] = judge(ev['judge'], request, result['claude'].get('answer', ''),
+                                result['claude']['tool_calls'], values, out, args)
     result['passed'] = (result.get('judge', {}).get('passed', True)
                         and all(p['passed'] for p in result.get('process', []))
                         and all(c['passed'] for c in result['checks']))
@@ -375,6 +402,14 @@ def report(name, ev, results, args, path, started):
                 lines.append(f"- Trial {i}: {j['error']}")
             elif j:
                 lines.append(f"- Trial {i}, {j['score']}/5: {j['reason']} Suggestion: {j['suggestion']}")
+        ideas = {}
+        for i, r in enumerate(results, 1):
+            idea = (r.get('judge', {}).get('server_suggestion') or '').strip()
+            if idea and idea.lower().rstrip('.') != 'none':
+                ideas.setdefault(idea, []).append(str(i))
+        if ideas:
+            lines += ['', '## Suggestions for jhipster-mcp', '']
+            lines += [f"- Trial{'s' if len(t) > 1 else ''} {', '.join(t)}: {idea}" for idea, t in ideas.items()]
     failures = [(i, r) for i, r in enumerate(results, 1) if not r['passed']]
     if failures:
         lines += ['', '## Failures', '']
