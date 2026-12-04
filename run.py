@@ -10,11 +10,14 @@ Claude Code runs with its own empty config directory, so your CLAUDE.md, memory,
 servers don't help (or hurt) the prompt. It signs in with your own credentials: ANTHROPIC_API_KEY or
 CLAUDE_CODE_OAUTH_TOKEN from the environment, or (on macOS) a token in the keychain item "jhipster-mcp-evals".
 
-usage: run.py <eval> [--trials N] [--model M] [--judge-model M] [--server <jhipster-mcp checkout>] [--reference <dir> [--before <dir>]]
+usage: run.py <eval> [<eval> ...] [--trials N] [--model M] [--judge-model M] [--server <jhipster-mcp checkout>] [--reference <dir> [--before <dir>]]
+       <eval> can be a name, a pattern like 'flickr2-*', or all. With more than one, they run one after another
+       and runs/summary-<time>.md gets a table of every eval's pass rate and cost.
        --reference skips Claude and runs the checks against an existing workspace, to test the checks.
        --before is that workspace as setup left it, for checks that compare against the snapshot (`unchanged`).
 """
 import argparse
+import fnmatch
 import json
 import os
 import platform
@@ -436,9 +439,67 @@ def report(name, ev, results, args, path, started):
     print('\n'.join(lines))
 
 
+def run_eval(name, args):
+    """Run one eval's trials and write its report. Returns the eval's line for a summary of several."""
+    ev_dir = ROOT / 'evals' / name
+    ev = tomllib.loads((ev_dir / 'eval.toml').read_text())
+    if any('{check} matches' in c['run'] for c in ev['checks']):
+        r = subprocess.run(['python3', str(ROOT / 'check.py'), 'expected', str(ev_dir)], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f"Couldn't generate the expected apps from {ev_dir / 'expected.jdl'}:\n{(r.stdout + r.stderr)[-2000:]}")
+    started = datetime.now()
+    base = ROOT / 'runs' / name / (started.strftime('%Y%m%d-%H%M%S') + ('-reference' if args.reference else '')
+                                   + ('-baseline' if args.baseline else ''))
+    while base.exists():  # two runs of one eval started in the same second
+        base = base.with_name(base.name + '-' + str(os.getpid()))
+    results = []
+    for i in range(1, args.trials + 1):
+        print(f'{name}: trial {i}/{args.trials}...', flush=True)
+        results.append(trial(ev, ev_dir, args, base / f'trial-{i}'))
+        (base / 'results.json').write_text(json.dumps(results, indent=2, default=str))
+    report(name, ev, results, args, base / 'report.md', started)
+    return {'eval': name, 'passed': sum(r['passed'] for r in results), 'trials': len(results),
+            'cost_usd': sum((r.get('claude', {}).get('cost_usd') or 0) + (r.get('judge', {}).get('cost_usd') or 0)
+                            for r in results),
+            'report': str((base / 'report.md').relative_to(ROOT))}
+
+
+def select(patterns):
+    """Eval names from names, patterns like flickr2-*, or all."""
+    names = sorted(d.name for d in (ROOT / 'evals').iterdir() if (d / 'eval.toml').exists())
+    chosen = []
+    for pattern in patterns:
+        found = names if pattern == 'all' else fnmatch.filter(names, pattern)
+        if not found:
+            sys.exit(f"No eval matches {pattern}. Choose from: {', '.join(names)}, or all.")
+        chosen += [n for n in found if n not in chosen]
+    return chosen
+
+
+def summary(rows, args, started, show=False):
+    passed = sum(r.get('passed', 0) for r in rows)
+    trials = sum(r.get('trials', 0) for r in rows)
+    lines = [f'# {len(rows)} evals: {passed}/{trials} trials passed', '',
+             f'- Model: {args.model}, server: {server_label(args)}', f"- Run {started:%Y-%m-%d %H:%M}", '',
+             '| Eval | Passed | Cost | Report |', '|---|---|---|---|']
+    for r in rows:
+        if r.get('error'):
+            lines.append(f"| {r['eval']} | **didn't run**: {r['error']} | – | – |")
+        else:
+            mark = '' if r['passed'] == r['trials'] else '**'
+            lines.append(f"| {r['eval']} | {mark}{r['passed']}/{r['trials']}{mark} | ${r['cost_usd']:.2f} | "
+                         f"[report]({Path(r['report']).relative_to('runs')}) |")
+    lines.append(f"| Total | {passed}/{trials} | ${sum(r.get('cost_usd', 0) for r in rows):.2f} | |")
+    path = ROOT / 'runs' / f"summary-{started:%Y%m%d-%H%M%S}.md"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text('\n'.join(lines) + '\n')
+    if show:
+        print('\n' + '\n'.join(lines) + f'\n\nSummary: {path}')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    p.add_argument('eval')
+    p.add_argument('eval', nargs='+', help="eval names, patterns like 'flickr2-*', or all")
     p.add_argument('--trials', type=int, default=5)
     p.add_argument('--model', default='claude-sonnet-5-5')
     p.add_argument('--judge-model', help="for evals with a [judge]: the model that grades Claude's answer (default: --model)")
@@ -457,10 +518,9 @@ def main():
     os.environ['TESTCONTAINERS_REUSE_ENABLE'] = 'false'
     if args.jhipster_bin:
         os.environ['PATH'] = str(Path(args.jhipster_bin).resolve()) + os.pathsep + os.environ['PATH']
-    ev_dir = ROOT / 'evals' / args.eval
-    if not ev_dir.is_dir():
-        sys.exit(f"No eval named {args.eval}. Choose one of: {', '.join(sorted(d.name for d in (ROOT / 'evals').iterdir()))}")
-    ev = tomllib.loads((ev_dir / 'eval.toml').read_text())
+    names = select(args.eval)
+    if args.reference and len(names) > 1:
+        sys.exit('--reference checks one workspace, so give it one eval.')
     if args.server and not (Path(args.server) / 'dist' / 'index.js').exists():
         sys.exit(f'{args.server}/dist/index.js is missing. Run `npm run build` in {args.server} first.')
     if args.reference:
@@ -472,23 +532,20 @@ def main():
                      'CLAUDE_CODE_OAUTH_TOKEN\n(on macOS you can store the token with '
                      '`security add-generic-password -a "$USER" -s jhipster-mcp-evals -w`),\n'
                      'or pass --inherit-config to use your signed-in Claude Code.')
-    if any('{check} matches' in c['run'] for c in ev['checks']):
-        r = subprocess.run(['python3', str(ROOT / 'check.py'), 'expected', str(ev_dir)], capture_output=True, text=True)
-        if r.returncode != 0:
-            sys.exit(f"Couldn't generate the expected apps from {ev_dir / 'expected.jdl'}:\n{(r.stdout + r.stderr)[-2000:]}")
-    started = datetime.now()
-    base = ROOT / 'runs' / args.eval / (started.strftime('%Y%m%d-%H%M%S') + ('-reference' if args.reference else '')
-                                       + ('-baseline' if args.baseline else ''))
-    while base.exists():  # two runs of one eval started in the same second
-        base = base.with_name(base.name + '-' + str(os.getpid()))
-    results = []
-    for i in range(1, args.trials + 1):
-        print(f'Trial {i}/{args.trials}...', flush=True)
-        results.append(trial(ev, ev_dir, args, base / f'trial-{i}'))
-        (base / 'results.json').write_text(json.dumps(results, indent=2, default=str))
-    report(args.eval, ev, results, args, base / 'report.md', started)
-    sys.exit(0 if all(r['passed'] for r in results) else 1)
-
+    if len(names) == 1:
+        row = run_eval(names[0], args)
+        sys.exit(0 if row['passed'] == row['trials'] else 1)
+    started, rows = datetime.now(), []
+    print(f"Running {len(names)} evals, {args.trials} trial{'s' if args.trials > 1 else ''} each: {', '.join(names)}",
+          flush=True)
+    for name in names:
+        try:
+            rows.append(run_eval(name, args))
+        except SystemExit as e:  # one eval's setup can fail without stopping the others
+            rows.append({'eval': name, 'error': str(e.code).splitlines()[0].rstrip(':') + ' (see the output above)'})
+        summary(rows, args, started)  # rewritten after each eval, so a long run can be checked as it goes
+    summary(rows, args, started, show=True)
+    sys.exit(0 if all(r.get('trials') and r['passed'] == r['trials'] for r in rows) else 1)
 
 if __name__ == '__main__':
     main()
