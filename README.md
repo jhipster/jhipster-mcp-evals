@@ -86,7 +86,7 @@ GitHub Actions runs it on every push and pull request, and weekly, so a JHipster
 
 ## Reading a report
 
-`runs/<eval>/<time>/report.md` starts with the pass rate. A table follows with one row for each expected step and check and one column for each trial. Failed trials are listed below the table, with the steps they missed, the checks that failed, any tools Claude was refused, and Claude's last message. Each trial's logs, tool calls (`claude.jsonl`), and workspace path are in its `trial-N/` folder.
+`runs/<eval>/<time>/report.md` starts with the pass rate, the model you asked for, and the models that answered. A table follows with one row for each expected step and check and one column for each trial. Failed trials are listed below the table, with the steps they missed, the checks that failed, any tools Claude was refused, and Claude's last message. Each trial's logs, tool calls (`claude.jsonl`), and workspace path are in its `trial-N/` folder.
 
 ```
 # space-angular: 4/5 trials passed
@@ -104,6 +104,7 @@ GitHub Actions runs it on every push and pull request, and weekly, so a JHipster
 - **`check.py matches`** generates the eval's `expected.jdl` with your JHipster (cached after the first run). It then compares each app's `.yo-rc.json` config and `.jhipster/*.json` entities with what Claude built: fields, types, validations, enum values, relationships, display fields, pagination, DTOs, services, and microservice assignment. A relationship to an entity other than User or Authority that's marked `with builtInEntity` counts as a difference, since it compiles but isn't what was asked for. Any difference is printed. `--config KEY,KEY` compares only those config keys, and `--app NAME=KEY,KEY` compares only those keys for one app and skips its entities, for when the request leaves the rest open.
 - **`check.py unchanged`** compares the workspace with the snapshot the runner takes after setup (`{out}/before.json`) and lists every file that changed. `--only GLOB` and `--except GLOB` narrow it to some files.
 - **Build checks** run the generated app's own build and tests.
+- **The model** that answered has to be the one Claude Code asked for. An endpoint can answer with a different model than the one requested, so the runner reads the model from each of Claude's replies, leaving out subagents', and fails the trial without running its checks when one doesn't match. That way results never end up under the wrong model's name.
 
 ## Add an eval
 
