@@ -66,6 +66,7 @@ security add-generic-password -a "$USER" -s jhipster-mcp-evals -w
 ```bash
 ./run.py space-angular                          # 5 trials with Sonnet against jhipster-mcp@1.0.0
 ./run.py space-angular --trials 10 --model claude-opus-5-5
+./run.py flickr2-upgrade-preview --judge-model claude-opus-5-5  # grade answers with a different model
 ./run.py space-angular --server ../jhipster-mcp # test a local checkout or PR branch (run npm run build first)
 ./run.py space-angular --reference <dir>        # skip Claude and check an existing workspace, to test the checks
 ./run.py flickr2-ci-github --reference <dir> --before <dir>  # for checks that compare with the workspace before the change
@@ -108,6 +109,7 @@ GitHub Actions runs it on every push and pull request, and weekly, so a JHipster
 - **`check.py upgrade-diff`** works out what regenerating an app with another JHipster version would change, the way jhipster-mcp's `preview_upgrade` does: it regenerates a copy of the app's `.yo-rc.json` and `.jhipster/` in a temp folder and compares the files. **`check.py names`** then checks that Claude's answer names every one of those files. Answers shorten paths and often drop extensions, so a file counts as named when its name without the extension appears (`UserServiceIT` for `src/test/java/.../UserServiceIT.java`). The answer is `{out}/answer.txt`, so these checks need a real trial and fail with `--reference`.
 - **Build checks** run the generated app's own build and tests.
 - **The model** that answered has to be the one Claude Code asked for. An endpoint can answer with a different model than the one requested, so the runner reads the model from each of Claude's replies, leaving out subagents', and fails the trial without running its checks when one doesn't match. That way results never end up under the wrong model's name.
+- **The judge**, for evals with a `[judge]` table, grades Claude's final answer when a check can't say whether it's any good. It runs in a separate Claude Code session that never saw the trial and has no tools. It gets the request, the answer, the eval's `criteria`, and optionally a `reference` file a check wrote, such as the real list of changes. It returns a score from 1 to 5, a one-sentence reason, and one suggestion, as JSON checked against a schema. A score of 3 or more passes. The report shows each trial's score, reason, and suggestion, and its cost includes the judge's. `--judge-model` picks the model, which defaults to `--model`. Judges don't run with `--reference`.
 
 ## Add an eval
 
@@ -117,4 +119,5 @@ GitHub Actions runs it on every push and pull request, and weekly, so a JHipster
 4. To change an existing app, copy its `expected.jdl` to `seed.jdl` and generate it in `setup`, a list of shell commands run in the empty workspace. `{workspace}` and `{eval}` (the eval's folder) are filled in.
 5. Run `./selftest.py <name>` to check that setup and `expected.jdl` generate and that `matches` accepts the result.
 6. Run `--reference` against an app generated from `expected.jdl`. If it fails, the checks are wrong. Then run it against an app without the change, and check that `matches` fails. For `unchanged` checks, add `--before <dir>` with the workspace as setup left it.
-7. Commands in `eval.toml` are Python format strings, so write a literal `{` or `}` as `{{` or `}}`.
+7. When the answer matters and a check can't grade it, add a `[judge]` table with a `name`, `criteria` (what each score from 1 to 5 means), and optionally a `reference`, a file one of the checks writes, such as `{out}/upgrade-diff.json`.
+8. Commands in `eval.toml` are Python format strings, so write a literal `{` or `}` as `{{` or `}}`.
