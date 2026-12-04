@@ -152,6 +152,11 @@ def transcript(path):
             result.update(turns=event.get('num_turns'), cost_usd=event.get('total_cost_usd'),
                           error=event.get('is_error'), answer=(event.get('result') or '')[-3000:],
                           denied=[d.get('tool_name') for d in event.get('permission_denials', [])])
+            # modelUsage covers the whole session, subagents included. Input counts cache reads and writes too.
+            usage = (event.get('modelUsage') or {}).values()
+            result.update(input_tokens=sum(u.get('inputTokens', 0) + u.get('cacheReadInputTokens', 0)
+                                           + u.get('cacheCreationInputTokens', 0) for u in usage),
+                          output_tokens=sum(u.get('outputTokens', 0) for u in usage))
     return result
 
 
@@ -242,6 +247,12 @@ def tool_version(cmd):
         return 'not found'
 
 
+def tokens(n):
+    if n is None:
+        return '?'
+    return f'{n / 1e6:.1f}M' if n >= 1e6 else f'{n / 1e3:.0f}k' if n >= 1e3 else str(n)
+
+
 def cell(passed):
     return 'pass' if passed else '**FAIL**'
 
@@ -277,6 +288,11 @@ def report(name, ev, results, args, path, started):
         secs = [r['claude']['seconds'] for r in results if r.get('claude')]
         lines.append('| Claude time | ' + ' | '.join(f"{r['claude']['seconds']}s" if r.get('claude') else '–'
                                                      for r in results) + f' | avg {sum(secs) // max(len(secs), 1)}s |')
+        lines.append('| Tokens (in / out) | ' + ' | '.join(
+            f"{tokens(r['claude'].get('input_tokens'))} / {tokens(r['claude'].get('output_tokens'))}"
+            if r.get('claude') else '–' for r in results) + ' | total ' +
+            f"{tokens(sum(r['claude'].get('input_tokens') or 0 for r in results if r.get('claude')))} / "
+            f"{tokens(sum(r['claude'].get('output_tokens') or 0 for r in results if r.get('claude')))} |")
         lines.append('| Cost | ' + ' | '.join(f"${r['claude'].get('cost_usd') or 0:.2f}" if r.get('claude') else '–'
                                               for r in results) + f' | total ${sum(costs):.2f} |')
     failures = [(i, r) for i, r in enumerate(results, 1) if not r['passed']]

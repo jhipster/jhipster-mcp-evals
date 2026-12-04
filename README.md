@@ -86,7 +86,7 @@ GitHub Actions runs it on every push and pull request, and weekly, so a JHipster
 
 ## Reading a report
 
-`runs/<eval>/<time>/report.md` starts with the pass rate, the model you asked for, and the models that answered. A table follows with one row for each expected step and check and one column for each trial. Failed trials are listed below the table, with the steps they missed, the checks that failed, any tools Claude was refused, and Claude's last message. Each trial's logs, tool calls (`claude.jsonl`), and workspace path are in its `trial-N/` folder.
+`runs/<eval>/<time>/report.md` starts with the pass rate, the model you asked for, and the models that answered. A table follows with one row for each expected step and check and one column for each trial. The last rows are each trial's tokens and cost, counting subagents. Input tokens include cache reads, and with a Claude subscription the cost is an estimate at API prices. Failed trials are listed below the table, with the steps they missed, the checks that failed, any tools Claude was refused, and Claude's last message. Each trial's logs, tool calls (`claude.jsonl`), and workspace path are in its `trial-N/` folder.
 
 ```
 # space-angular: 4/5 trials passed
@@ -96,6 +96,8 @@ GitHub Actions runs it on every push and pull request, and weekly, so a JHipster
 | Step: generated the app with create_app_from_jdl | pass | pass | pass | pass | pass | 5/5 |
 | Check: config and entities match the original app | pass | pass | **FAIL** | pass | pass | 4/5 |
 | Check: ./mvnw verify passes (backend and frontend tests) | pass | pass | pass | pass | pass | 5/5 |
+| Tokens (in / out) | 69k / 1k | 69k / 1k | 89k / 1k | 69k / 996 | 69k / 1k | total 365k / 5k |
+| Cost | $0.06 | $0.06 | $0.06 | $0.06 | $0.06 | total $0.31 |
 ```
 
 ## How the checks work
